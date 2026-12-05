@@ -13,6 +13,10 @@ runtime/vendor/
 # Entwicklungs-Notizen
 CONTEXT.md
 
+# Lokale Audit- und UI-Review-Arbeitsdateien
+/audit/
+/ui-ux-review/
+
 # Lokale Release-/Test-Channel-Arbeitsdateien
 .release-tmp/
 .github/browser/node_modules/
