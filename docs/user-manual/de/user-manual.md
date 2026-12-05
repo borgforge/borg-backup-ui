@@ -364,7 +364,7 @@ Ist Docker- beziehungsweise VM-Steuerung deaktiviert, werden die zugehörigen Au
 
 Das planmäßige Herunterfahren einer VM wird als Information gemeldet. Ein fehlgeschlagener Shutdown oder Neustart sowie ein ausdrücklich erlaubtes hartes Ausschalten erzeugen eine Warnung beziehungsweise einen Fehler. Es werden nur die vom Job gestoppten Container und VMs wieder gestartet, die vor diesem Lauf tatsächlich aktiv waren.
 
-Nach Abschluss der Archiverstellung (`borg create`) werden die vom Job gestoppten Container und VMs sofort wieder gestartet, auch bei Borg-Warnungen. Erst danach laufen Aufbewahrung (`prune`), Speicherbereinigung (`compact`) und eine fällige Repository-Prüfung (`check`). Diese Wartung verlängert die Ausfallzeit der Dienste nicht. Bei Fehlern oder Abbruch der Archiverstellung erfolgt der Neustart weiterhin beim Aufräumen. Schlägt ein Neustart fehl, wird der Neustart auch für die andere Dienstgruppe versucht; der Lauf endet als Fehler und die Wartung wird nicht gestartet.
+Nach Abschluss der Archiverstellung (`borg create`) werden die vom Job gestoppten Container und VMs sofort wieder gestartet, auch bei Borg-Warnungen. Erst danach laufen Aufbewahrung (`prune`), Speicherbereinigung (`compact`) und eine fällige Repository-Prüfung (`check`). Diese Wartung verlängert die Ausfallzeit der Dienste nicht. Bei Fehlern oder Abbruch der Archiverstellung erfolgt der Neustart weiterhin beim Aufräumen. Meldet Docker oder die VM-Verwaltung nach erfolgreicher Archiverstellung einen fehlgeschlagenen Neustart, wird die andere Dienstgruppe trotzdem wieder gestartet und die konfigurierte Wartung fortgesetzt. Der Lauf endet mindestens mit einer Warnung; Verlauf und Benachrichtigung nennen die betroffenen Dienste. Der offene Wiederanlauf bleibt unter **Systemzustand & Migration** sichtbar und muss geprüft werden. Ein Fehler bei der Archiverstellung, ein Abbruch oder ein unerwarteter Fehler beim Wiederanlauf beziehungsweise beim Speichern des Recovery-Status erlaubt keine Fortsetzung der Wartung. Fehler in Wartung oder Abschluss bleiben Fehler und werden durch die Neustartwarnung nicht abgeschwächt.
 
 Jeder Job erhält eine kompakte Karte mit Name, Betriebszustand, Terminen und Aktionen. **Alle Standorte** gruppiert nur belegte Ziele; die Standortauswahl steht platzsparend über den Karten. Verliert ein ausgewählter Standort seinen letzten Job, wechselt die Ansicht zu **Alle Standorte**.
 
@@ -960,16 +960,13 @@ Verpasste oder übersprungene Kalendertermine werden nicht automatisch nachgehol
 
 ### 8.3 Testlevel
 
-**Der Bericht ist jobbezogen gespeichert; die Archivauswahl ist repositoryweit.**
-Der Runner fragt mit `borg list --short --last 1` das neueste Archiv ab, ohne den
-Archivpräfix des Jobs zu filtern. Teilen sich Jobs ein Repository, kann das
-getestete Archiv zu einem anderen Job gehören. Prüfen Sie im Bericht immer
-**das tatsächlich getestete Archiv**. Für einen bestimmten Sicherungsstand
-verwenden Sie die explizite Archivauswahl in **Browse & Restore**.
+**Der Bericht und die Archivauswahl sind jobbezogen.** Manuelle und geplante Tests wählen das neueste Archiv des ausgewählten Jobs im konfigurierten Repository. Dabei gelten das aktuelle und die gespeicherten historischen Archivpräfixe; maßgeblich ist der Archivzeitpunkt. Fehlt ein passendes Archiv, schlägt der Test mit `RT_ARCHIVE_MISSING` fehl. Ungültige Präfixdaten oder Archivlisten führen zu `RT_ARCHIVE_SELECTION_FAILED`. Ein Archiv eines anderen Jobs wird nicht ersatzweise geprüft.
+
+Prüfen Sie im Bericht das tatsächlich getestete Archiv. Für einen bestimmten Sicherungsstand verwenden Sie die explizite Archivauswahl in **Browse & Restore**.
 
 | Level | Tatsächliches Verfahren | Umfang und Schreibzugriffe | Last und Aussagegrenze |
 | --- | --- | --- | --- |
-| L1 | Archivliste abrufen, neuestes Archiv auswählen, `borg info --json` versuchen | Metadaten, keine Nutzdateien am Restore-Ziel; Logs/Status und Borg-Verwaltungsdaten können geschrieben werden | Geringer als L2; kein `borg check`, keine vollständige Datenprüfung. Ein Fehler im Info-Schritt beendet den Test als fehlgeschlagen. |
+| L1 | Job-Archive abrufen, neuestes passendes Archiv auswählen, `borg info --json` versuchen | Metadaten, keine Nutzdateien am Restore-Ziel; Logs/Status und Borg-Verwaltungsdaten können geschrieben werden | Geringer als L2; kein `borg check`, keine vollständige Datenprüfung. Ein Fehler im Info-Schritt beendet den Test als fehlgeschlagen. |
 | L2 | L1, Dateiliste und `borg extract --dry-run` | Liest Metadaten und Datenblöcke, Borg prüft Hash/HMAC, entschlüsselt und dekomprimiert. Schreibt keine wiederhergestellten Nutzdateien. Unter dem Größenschwellwert vollständiger Dry-Run, darüber begrenzte Auswahl regulärer Dateien | Kann viel I/O und Netzwerkverkehr verursachen. Prüft weder Ziel-Dateisystem, Schreibrechte, freien Restore-Platz noch Anwendungsstart. |
 | L3 | L2, danach ausgewählte reguläre Dateien mit `borg extract --stdout` lesen und SHA-256 berechnen | Dateiinhalte werden durch eine Pipe gelesen; Hashes landen im Bericht. Kein unabhängiger Soll-Hash-Vergleich und keine Dateien im Restore-Ziel | Zusätzlicher Datenabruf; Stichprobe standardmäßig 5 Dateien. Keine Garantie für alle Dateien oder einen vollständigen Anwendungs-Restore. Pro Datei gilt ebenfalls der Dry-Run-Timeout (0 = unbegrenzt). |
 
@@ -1026,6 +1023,8 @@ Die [Borg-1.4.5-Referenz zu extract](https://borgbackup.readthedocs.io/en/1.4.5/
 erläutert Dry-Run und Standardausgabe. Für die normale Bedienung ist sie nicht erforderlich.
 
 ### 8.4 Tests starten
+
+**Bestehende Berichte nach dem Update (#753):** Frühere Versionen konnten bei gemeinsam genutzten Repositorys das neueste Archiv eines anderen Jobs prüfen. Kontrollieren Sie die Archivnamen in diesen Berichten und wiederholen Sie betroffene Tests mit **Jetzt testen**. Vorhandene Berichte bleiben unverändert erhalten; das Update bestätigt ihre Gültigkeit nicht nachträglich.
 
 Mit **Jetzt testen** neben einem Job starten Sie den Test manuell mit seinem konfigurierten Testlevel. Verfolgen Sie das Live-Protokoll und prüfen Sie anschließend die **Prüfberichte**. Feste Zeitpläne werden automatisch über Cron ausgeführt. Bei einem aktiven bisherigen globalen Intervallplan steht zusätzlich **Fällige Intervalltests ausführen** zur Verfügung. Wiederholte manuelle Starts desselben Jobs öffnen den vorhandenen Lauf; Repository-Konflikte werden als übersprungen protokolliert.
 
