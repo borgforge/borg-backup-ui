@@ -1,5 +1,13 @@
 # Changelog
 
+## Pending - BorgForge Mobile API (#738, #740, #741, #742, #743, #744, #745, #746, #760, #761)
+
+- Add browser-approved device pairing with per-device revocable sessions, twelve-hour access tokens and a versioned, allowlisted mobile API under /api/mobile/v1; internal and widget tokens are never accepted. Manage devices, job control and log permission in Settings > Users.
+- Project monitoring, history, schedules, repositories, restore evidence, archive lists, reports, job groups and host resources without paths, secrets or free-form errors. Backup start and cancel require explicit device consent and current operator or admin rights.
+- Navigate complete available run logs in bounded windows after explicit log permission, and page older history with an opaque keyset cursor (#760).
+- Rotate the refresh credential on every renewal, revoke a session when a retired credential is reused, allow a 120-second grace for a lost response and end sessions after 90 days without renewal (#761).
+- Contract details and verification: docs/api/mobile-v1.md. The companion app and the plugin are updated together during pre-release development.
+
 ## Pending - Automatic database dump cleanup on Btrfs (#694)
 
 - Enumerate the pinned dump directory through a fresh descriptor so files created after opening the run are included on Btrfs. Preserve unknown-file, link and path-replacement safeguards.
