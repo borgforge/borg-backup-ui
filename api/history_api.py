@@ -152,24 +152,14 @@ def _fmt_duration(secs):
     return f"{s}s"
 
 
-def get_history_data(config: dict, filters: dict | None = None) -> dict:
-    """Read and paginate known jobs' backup status history.
+def _collect_history(config: dict, filters: dict) -> tuple[list[dict], dict, dict]:
+    """Read known jobs' status records, newest first, with location counts.
 
-    ``filters`` may constrain job, type, status, location and page size.
-    Unreadable status files and records without a discovered job are omitted;
-    the result includes filtered entries, job choices and location counts.
+    Returns ``(entries, jobs, location_counts)``. Location counts are taken
+    before the location filter. Unreadable status files and records without a
+    discovered job are omitted.
     """
     status_dir = Path(config["STATUS_DIR"])
-    filters = filters or {}
-    try:
-        page = max(1, int(filters.get("page") or 1))
-    except (TypeError, ValueError):
-        page = 1
-    try:
-        per_page = max(1, min(200, int(filters.get("per_page") or 20)))
-    except (TypeError, ValueError):
-        per_page = 20
-
     entries = []
     from jobs_api import discover_jobs, resolve_data_root, resolve_scripts_dir
     jobs = {job.key: job for job in discover_jobs(resolve_scripts_dir(config), resolve_data_root(config))} if config.get("BACKUP_SCRIPTS_DIR") else {}
@@ -268,6 +258,35 @@ def get_history_data(config: dict, filters: dict | None = None) -> dict:
             return datetime.min
 
     entries.sort(key=_ts_key, reverse=True)
+    return entries, jobs, location_counts
+
+
+def history_entries(config: dict) -> list[dict]:
+    """Return all unfiltered history entries, newest first, without paging.
+
+    Used by the mobile cursor route (#760), which applies its own bounded
+    keyset paging over the allowlisted projection.
+    """
+    return _collect_history(config, {})[0]
+
+
+def get_history_data(config: dict, filters: dict | None = None) -> dict:
+    """Read and paginate known jobs' backup status history.
+
+    ``filters`` may constrain job, type, status, location and page size.
+    Unreadable status files and records without a discovered job are omitted;
+    the result includes filtered entries, job choices and location counts.
+    """
+    filters = filters or {}
+    try:
+        page = max(1, int(filters.get("page") or 1))
+    except (TypeError, ValueError):
+        page = 1
+    try:
+        per_page = max(1, min(200, int(filters.get("per_page") or 20)))
+    except (TypeError, ValueError):
+        per_page = 20
+    entries, jobs, location_counts = _collect_history(config, filters)
 
     total = len(entries)
     total_pages = max(1, (total + per_page - 1) // per_page)

@@ -166,6 +166,55 @@ def report(handler, body):
             'daily': [{'date': p['date'], **{k: _number(p.get(k)) for k in OUTCOMES}} for p in data['daily'][:90]]}
 
 
+HISTORY_PAGE = 50
+HISTORY_PAGE_MAX = 100
+
+
+def _history_key(row):
+    return datetime.fromisoformat(row['timestamp']), row['id']
+
+
+def _history_cursor(value):
+    """Parse an opaque ``<UTC timestamp>|<id>`` cursor; anything else is 400."""
+    if not isinstance(value, str) or len(value) > 80 or value.count('|') != 1:
+        raise auth.MobileError('mobile_bad_request', 400)
+    stamp, row_id = value.split('|')
+    if not re.fullmatch(r'[a-f0-9]{32}', row_id):
+        raise auth.MobileError('mobile_bad_request', 400)
+    try:
+        moment = datetime.fromisoformat(stamp)
+    except ValueError as exc:
+        raise auth.MobileError('mobile_bad_request', 400) from exc
+    if moment.tzinfo is None:
+        raise auth.MobileError('mobile_bad_request', 400)
+    return moment, row_id
+
+
+def history_page(handler, body):
+    """Page recorded history newest first with an opaque keyset cursor (#760).
+
+    Body: optional ``before`` (cursor from ``next_before``) and ``limit``
+    (1..100, default 50). Ordering is (timestamp, id) descending, so new runs
+    never shift older pages and retention-deleted rows simply disappear.
+    ``next_before`` is null on the last page. No log content or paths.
+    """
+    from history_api import history_entries
+    from mobile_api import history_item
+    if set(body) - {'before', 'limit'}:
+        raise auth.MobileError('mobile_bad_request', 400)
+    limit = body.get('limit', HISTORY_PAGE)
+    if type(limit) is not int or not 1 <= limit <= HISTORY_PAGE_MAX:
+        raise auth.MobileError('mobile_bad_request', 400)
+    before = _history_cursor(body['before']) if 'before' in body else None
+    rows = sorted(filter(None, map(history_item, history_entries(handler.config))),
+                  key=_history_key, reverse=True)
+    older = [r for r in rows if before is None or _history_key(r) < before]
+    items = older[:limit]
+    last = items[-1] if len(older) > limit else None
+    return {'total': len(rows), 'items': items,
+            'next_before': f"{last['timestamp']}|{last['id']}" if last else None}
+
+
 def handle(handler, endpoint, body):
     """Dispatch authenticated reads and check revocation again before responding."""
     _current(handler)
@@ -184,6 +233,8 @@ def handle(handler, endpoint, body):
         result = report(handler, body)
     elif endpoint == 'groups/read':
         result = group_detail(handler, body)
+    elif endpoint == 'history/read':
+        result = history_page(handler, body)
     else:
         raise auth.MobileError('mobile_not_found', 404)
     _current(handler)

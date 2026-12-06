@@ -89,7 +89,68 @@ def test_group_details_are_bounded_and_separate_not_run(mobile,monkeypatch):
     with pytest.raises(auth.MobileError):monitoring.handle(mobile,'groups/read',{'group_id':'f'*32})
 
 
-@pytest.mark.parametrize('method,path', [('GET','resources'),('GET','monitoring'),('POST','repositories/archives'),('POST','reports/read'),('POST','groups/read')])
+def _history_rows(count, start=0):
+    return [{'job_key':'photos','job_name':'Photos','run_id':f'run-{n}','status':'success',
+             'timestamp':f'2026-11-{1 + n // 24:02d}T{n % 24:02d}:00:00Z','log_file':'/private/log.txt',
+             'error_message':'/private/secret','filename':'private.status'} for n in range(start, start + count)]
+
+
+def test_history_pages_are_stable_bounded_and_private(mobile, monkeypatch):
+    import history_api
+    rows = _history_rows(130) + [{'job_key':'photos','timestamp':'invalid'}]
+    monkeypatch.setattr(history_api, 'history_entries', lambda _: list(rows))
+    first = monitoring.handle(mobile, 'history/read', {})
+    assert first['total'] == 130 and len(first['items']) == 50
+    assert first['items'][0]['timestamp'].startswith('2026-11-06T09:00')
+    assert first['next_before']
+    # A new run arriving between reads must not shift or repeat older pages.
+    rows.extend(_history_rows(1, start=200))
+    second = monitoring.handle(mobile, 'history/read', {'before': first['next_before'], 'limit': 100})
+    seen = [r['id'] for r in first['items']] + [r['id'] for r in second['items']]
+    assert len(seen) == len(set(seen)) == 130 and second['next_before'] is None
+    assert second['total'] == 131
+    stamps = [r['timestamp'] for r in first['items'] + second['items']]
+    assert stamps == sorted(stamps, reverse=True)
+    text = json.dumps([first, second])
+    assert '/private' not in text and 'private.status' not in text
+    assert all(r['log_available'] for r in second['items'])
+
+
+def test_history_cursor_survives_retention_and_rejects_invalid_input(mobile, monkeypatch):
+    import history_api
+    rows = _history_rows(10)
+    monkeypatch.setattr(history_api, 'history_entries', lambda _: list(rows))
+    page = monitoring.handle(mobile, 'history/read', {'limit': 3})
+    # Retention removed the cursor row and the rows between; two older ones remain.
+    rows[:] = [r for r in rows if r['run_id'] in ('run-0', 'run-1', 'run-8', 'run-9')]
+    rest = monitoring.handle(mobile, 'history/read', {'before': page['next_before']})
+    assert [r['timestamp'][:13] for r in rest['items']] == ['2026-11-01T01', '2026-11-01T00']
+    for body in ({'limit': 0}, {'limit': 101}, {'limit': True}, {'limit': '5'}, {'page': 2},
+                 {'before': 'x'}, {'before': '2026-11-01T00:00:00|' + 'a' * 32},
+                 {'before': '2026-11-01T00:00:00+00:00|../private'}, {'before': 5}):
+        with pytest.raises(auth.MobileError) as exc:
+            monitoring.handle(mobile, 'history/read', body)
+        assert exc.value.api_status == 400
+
+
+def test_history_page_rechecks_revocation_after_read(mobile, monkeypatch):
+    import history_api
+    def revoke(_):
+        auth.revoke(mobile.config, 'viewer', mobile._mobile_session['id'])
+        return _history_rows(2)
+    monkeypatch.setattr(history_api, 'history_entries', revoke)
+    with pytest.raises(auth.MobileError) as exc:
+        monitoring.handle(mobile, 'history/read', {})
+    assert exc.value.api_status == 401
+
+
+def test_history_capability_is_advertised(config):
+    h = handler(config, 'GET', '/api/mobile/v1/capabilities', {})
+    h.path = '/api/mobile/v1/capabilities'
+    assert api.handle(h)['history_pages'] is True
+
+
+@pytest.mark.parametrize('method,path', [('GET','resources'),('GET','monitoring'),('POST','repositories/archives'),('POST','reports/read'),('POST','groups/read'),('POST','history/read')])
 def test_new_routes_require_mobile_auth(config,method,path):
     route='/api/mobile/v1/'+path
     assert route in api.ROUTES[method]

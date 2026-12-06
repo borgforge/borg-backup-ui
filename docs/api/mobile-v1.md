@@ -328,3 +328,32 @@ completion. Requests do not overlap or run in the background; transient errors
 back off to thirty seconds and auth/unsupported errors stop polling. Composite
 monitoring retains its thirty-second cadence and existing schema. Timestamp
 seconds and the refresh explanation are visible in the app.
+
+## Paged backup history (#760)
+
+`capabilities` advertises `history_pages: true`. The snapshot `history` list is
+unchanged (newest at most 100 entries), so older clients keep working.
+
+POST `/api/mobile/v1/history/read` with an optional `before` cursor and an
+optional `limit` (integer 1..100, default 50); any other field is 400. It uses
+the same monitor:read device bearer, current-user, maintenance and post-read
+session checks as the other detail routes.
+
+Response: `total` (valid timestamped entries at read time), `items` (the same
+allowlisted projection as snapshot `history`, shared through
+`mobile_api.history_item`) and `next_before` (opaque cursor or null on the
+last page). Ordering is `(timestamp, id)` descending. The cursor is a keyset
+position, not an offset: runs recorded after the first page never shift or
+repeat older pages, and entries removed by retention simply disappear without
+invalidating a cursor, even when the cursor row itself was removed. Clients must
+treat the cursor as opaque; the server rejects malformed or naive timestamps
+and non-hex identifiers with 400.
+
+Source: `history_api.history_entries` (unfiltered status records of known jobs,
+read once per request; the browser history pagination is unchanged). No paths,
+status file names, free-form errors or log content are projected. Rows with an
+invalid timestamp are omitted, as in the snapshot.
+
+Focused regressions: `tests/test_mobile_monitoring.py` (stable ordering across
+new runs, retention gaps, bounds, invalid cursors, revocation during the read,
+route authorization, capability).

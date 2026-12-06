@@ -14,7 +14,7 @@ BROWSER = "/api/auth/mobile/"
 ROUTES = {
     "GET": {PREFIX + "capabilities", PREFIX + "snapshot", PREFIX + "monitoring", PREFIX + "resources", BROWSER + "sessions"},
     "POST": {PREFIX + "pair", PREFIX + "exchange", PREFIX + "refresh", PREFIX + "logout",
-             BROWSER + "approve", BROWSER + "revoke", PREFIX + "jobs/start", PREFIX + "jobs/cancel", PREFIX + "logs/read", PREFIX + "repositories/archives", PREFIX + "reports/read", PREFIX + "groups/read", BROWSER + "log-permission"},
+             BROWSER + "approve", BROWSER + "revoke", PREFIX + "jobs/start", PREFIX + "jobs/cancel", PREFIX + "logs/read", PREFIX + "repositories/archives", PREFIX + "reports/read", PREFIX + "groups/read", PREFIX + "history/read", BROWSER + "log-permission"},
 }
 
 
@@ -68,7 +68,8 @@ def handle(handler) -> dict:
         body = handler._read_json_body()
     if path == PREFIX + "capabilities":
         return {"api_version": 1, "authentication": "device_pairing", "scope": auth.SCOPE,
-                "session_expires_in": auth.SESSION_TTL, "job_control": True, "persistent_pairing": True, "logs": True, "repository_details": True}
+                "session_expires_in": auth.SESSION_TTL, "job_control": True, "persistent_pairing": True, "logs": True, "repository_details": True,
+                "history_pages": True}
     if path == PREFIX + "pair":
         return auth.begin(handler.config, body.get("device_name"), handler._client_ip(), body.get("persistent", False))
     if path == PREFIX + "exchange":
@@ -92,7 +93,7 @@ def handle(handler) -> dict:
     if path in {PREFIX + "jobs/start", PREFIX + "jobs/cancel"}:
         return control(handler, path.rsplit("/", 1)[-1], body)
     endpoint = path.removeprefix(PREFIX)
-    if endpoint in {"monitoring", "resources", "repositories/archives", "reports/read", "groups/read"}:
+    if endpoint in {"monitoring", "resources", "repositories/archives", "reports/read", "groups/read", "history/read"}:
         from mobile_monitoring import handle as monitoring
         return monitoring(handler, endpoint, body)
     return snapshot(handler)
@@ -278,16 +279,24 @@ def snapshot(handler) -> dict:
                       info_status=_code(repo.get("last_info_refresh_status")),
                       check_status=_code(repo.get("last_check_status")))
     result["repositories"] = list(repo_samples.values())
-    for item in history:
-        stamp = _stamp(item.get("timestamp"))
-        if not stamp:
-            continue
-        result["history"].append({"id": _id(str(item.get("job_key")) + stamp + str(item.get("run_id"))),
-                                  "job_id": _id(item.get("job_key")), "log_available": bool(item.get("log_file")),
-                                  "job_name": _name(item.get("job_name")), "timestamp": stamp,
-                                  "status": _status(item.get("status")),
-                                  "reason_code": _code(item.get("failure_code") or item.get("skip_reason_code")),
-                                  "exit_code": _number(item.get("exit_code")),
-                                  "duration_seconds": _number(item.get("duration_seconds")),
-                                  "bytes": _number(item.get("original_size"))})
+    result["history"] = [row for row in map(history_item, history) if row]
     return result
+
+
+def history_item(item: dict) -> dict | None:
+    """Project one recorded history entry; entries without a valid timestamp are omitted.
+
+    Shared by the snapshot and the paged history route (#760). Exposes no
+    paths, file names, free-form errors or log content.
+    """
+    stamp = _stamp(item.get("timestamp"))
+    if not stamp:
+        return None
+    return {"id": _id(str(item.get("job_key")) + stamp + str(item.get("run_id"))),
+            "job_id": _id(item.get("job_key")), "log_available": bool(item.get("log_file")),
+            "job_name": _name(item.get("job_name")), "timestamp": stamp,
+            "status": _status(item.get("status")),
+            "reason_code": _code(item.get("failure_code") or item.get("skip_reason_code")),
+            "exit_code": _number(item.get("exit_code")),
+            "duration_seconds": _number(item.get("duration_seconds")),
+            "bytes": _number(item.get("original_size"))}
