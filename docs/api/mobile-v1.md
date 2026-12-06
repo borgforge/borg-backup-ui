@@ -59,20 +59,39 @@ just to use the integrated settings page.
 
 Access tokens expire **12 hours after issuance**. New clients opt into persistent
 pairing; legacy pairs keep fixed expiry and never silently gain persistence.
-Persistent devices remain registered until explicitly revoked, logged out, or
-invalidated by a user security change. Existing devices need one new pairing to
+Persistent devices remain registered until explicitly revoked, logged out,
+invalidated by a user security change, or unused for 90 days (#761). Existing devices need one new pairing to
 obtain a refresh credential. No data-store migration or expiry extension is
 performed for old sessions.
 
 `POST /api/mobile/v1/refresh` with `{refresh_token}` issues a new `access_token`,
-`session_id`, `expires_at`, and `scope`. The session ID and approved rights remain
-unchanged. The refresh credential is long-lived, hashed on disk and accepted only
+`session_id`, `expires_at`, `scope` and a new `refresh_token`. The session ID and
+approved rights remain unchanged. The refresh credential is long-lived, hashed on disk and accepted only
 on this endpoint; it cannot read data or control jobs. Browser Origins are rejected,
 bodies are bounded, user security is rechecked and renewal is limited to 30/device/hour.
-A renewed access token invalidates the old one. The refresh credential remains
-stable so a lost response does not require re-pairing. A stolen refresh credential
-can renew until revoked: HTTPS, Keystore storage and prompt device revocation are
-required. Neither credential is an internal/plugin administrator token.
+A renewed access token invalidates the old one.
+
+Refresh credential rotation (#761, capability `refresh_rotation: true`,
+`refresh_idle_days: 90`): every successful renewal returns a new refresh
+credential once and retires the presented one. Clients must atomically replace
+the stored credential with the returned one. The immediately previous
+credential is accepted again for 120 seconds after a rotation so a lost
+response can be recovered; such a renewal retires the never-delivered credential
+instead. Any other retired credential (the last 100 per device are kept as
+digests) means a copy is in use elsewhere: the server removes the whole session,
+including access and refresh, and the device must pair again. A session that is
+not renewed for 90 days ends at its next renewal attempt and is pruned from the
+store once its access token has expired. A stolen refresh credential therefore
+works only until the legitimate device renews once more; HTTPS, Keystore storage
+and prompt device revocation remain required. Neither credential is an
+internal/plugin administrator token.
+
+Compatibility: clients built before #761 keep reusing their first credential.
+After the grace window that reuse is detected as a copy and the device is
+removed, so update the app before or together with this server version and
+pair again if a device was removed. No store migration is needed: existing
+sessions start rotating and inactivity tracking at their next renewal, measured
+from pairing time until then.
 
 Clients serialize renewal per server, atomically replace storage only if the old
 credential is still current, and never replay job writes after renewal. Commands
@@ -81,9 +100,10 @@ rotation and a fresh epoch starts a fresh bounded ledger. Revocation removes the
 entire grant, including refresh access, across server restarts.
 
 `GET /api/auth/mobile/sessions` lists the current browser user's own sessions
-(`id`, `label`, `created_at`, `expires_at`, `job_control`, optional `persistent: true`),
-plus `can_approve_job_control`. For persistent devices `expires_at` is access-token
-expiry; the UI displays "Until revoked" as the device lifetime.
+(`id`, `label`, `created_at`, `expires_at`, `job_control`, optional `persistent: true`
+with `idle_expires_at`), plus `can_approve_job_control`. For persistent devices
+`expires_at` is access-token expiry; the UI displays "Until revoked" and the
+inactivity end as the device lifetime. Credential digests are never listed.
 `POST /api/auth/mobile/revoke` with `session_id` idempotently revokes an owned
 session. Foreign IDs do not confer access. Existing logout-all operations also
 revoke mobile sessions in their selected user/all scope.
@@ -102,7 +122,7 @@ with a lock. Running multiple independent writers against one data directory is
 not supported. Anonymous pairing is limited to 10 attempts/IP/hour, approval to
 30/user/hour, with 100 pending requests and 500 sessions globally. Reverse proxies
 share the connection IP bucket; arbitrary forwarded client IP headers are not
-trusted. Expired pending and legacy session entries are pruned during store operations; persistent device grants are retained.
+trusted. Expired pending and legacy session entries are pruned during store operations; persistent device grants are retained until 90 days without renewal.
 
 This is a per-device bearer session, not hardware attestation or proof of
 possession. A stolen bearer works until revoked/expired; Android stores it with

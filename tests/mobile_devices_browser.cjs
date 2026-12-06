@@ -60,7 +60,7 @@ const {chromium} = require('playwright');
       },role);
       await page.waitForSelector('[data-mobile-id]',{timeout:5000}).catch(async e=>{console.error(await page.locator('#settings-message').innerText(),errors);throw e;});
       assert.equal(await page.locator('#mobile-device-list img').count(),0);
-      if(role==='admin') assert((await page.locator('#mobile-device-list').innerText()).includes(language==='de'?'Bis zum Widerruf':'Until revoked'));
+      if(role==='admin') { const devices=await page.locator('#mobile-device-list').innerText(); assert(devices.includes(language==='de'?'Bis zum Widerruf':'Until revoked')); assert(devices.includes(language==='de'?'ohne Nutzung bis':'if unused, until')); }
       assert((await page.locator('#mobile-device-list').innerText()).includes('<img src=x'));
       assert.equal(await page.locator('#mobile-job-control').isDisabled(),role==='viewer');
       assert.equal(await page.locator('#user-new-name').count(),role==='admin'?1:0);

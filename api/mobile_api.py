@@ -69,7 +69,7 @@ def handle(handler) -> dict:
     if path == PREFIX + "capabilities":
         return {"api_version": 1, "authentication": "device_pairing", "scope": auth.SCOPE,
                 "session_expires_in": auth.SESSION_TTL, "job_control": True, "persistent_pairing": True, "logs": True, "repository_details": True,
-                "history_pages": True}
+                "history_pages": True, "refresh_rotation": True, "refresh_idle_days": auth.REFRESH_IDLE // 86400}
     if path == PREFIX + "pair":
         return auth.begin(handler.config, body.get("device_name"), handler._client_ip(), body.get("persistent", False))
     if path == PREFIX + "exchange":

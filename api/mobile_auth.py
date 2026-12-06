@@ -1,7 +1,9 @@
 """Bounded, browser-approved device sessions (#738).
 
 Only SHA-256 credential digests are persisted. A fixed twelve-hour lifetime
-limits access tokens. Opt-in refresh credentials keep devices paired until revoked.
+limits access tokens. Opt-in refresh credentials keep devices paired until revoked
+or unused for REFRESH_IDLE; they rotate on every renewal and a reused retired
+credential revokes the device session (#761).
 """
 from __future__ import annotations
 
@@ -19,6 +21,9 @@ LOCK = threading.RLock()
 PAIR_TTL = 600
 SESSION_TTL = 12 * 60 * 60
 SCOPE = "monitor:read"
+REFRESH_IDLE = 90 * 24 * 60 * 60
+REFRESH_GRACE = 120
+RETIRED_LIMIT = 100
 
 
 class MobileError(ValueError):
@@ -63,12 +68,18 @@ def _load(config: dict) -> dict:
             raise ValueError()
         now = time.time()
         for key in ("pending", "sessions"):
-            data[key] = [row for row in data[key] if row["expires_at"] > now or (key == "sessions" and row.get("refresh_hash"))]
+            data[key] = [row for row in data[key] if row["expires_at"] > now
+                         or (key == "sessions" and row.get("refresh_hash") and not _idle(row, now))]
         data["limits"] = {k: [v for v in values if v > now - 3600]
                           for k, values in data["limits"].items() if values and max(values) > now - 3600}
         return data
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise MobileError("mobile_store_unavailable", 503) from exc
+
+
+def _idle(session: dict, now: float) -> bool:
+    """True when a persistent grant was not renewed within REFRESH_IDLE."""
+    return now - session.get("refreshed_at", session.get("created_at", 0)) > REFRESH_IDLE
 
 
 def _save(config: dict, data: dict) -> None:
@@ -160,7 +171,7 @@ def exchange(config: dict, device_code: object) -> dict:
                    "expires_at": time.time() + SESSION_TTL}
         refresh_token = "bfr_" + secrets.token_urlsafe(32) if pending.get("persistent") else None
         if refresh_token:
-            session["refresh_hash"] = digest(refresh_token)
+            session.update(refresh_hash=digest(refresh_token), refreshed_at=session["created_at"])
         data["pending"].remove(pending)
         data["sessions"].append(session)
         _save(config, data)
@@ -170,12 +181,17 @@ def exchange(config: dict, device_code: object) -> dict:
 
 
 def refresh(config: dict, refresh_token: object) -> dict:
-    """Renew an owned device's access token; no expiry extends revoked grants.
+    """Renew an owned device's access token and rotate its refresh credential.
 
     The long-lived credential is accepted only here, never for monitoring or
-    commands. It is retained to recover a lost response. Each renewal invalidates
-    the previous access token and its command epoch; repeated job writes are not
-    retried by clients. Only credential hashes are persisted.
+    commands. Every renewal returns a new ``refresh_token`` once and retires the
+    presented one (#761). The immediately previous credential stays usable for
+    REFRESH_GRACE seconds so a lost response can be recovered; that renewal
+    retires the unreceived credential instead. Any other retired credential is
+    treated as a copy in use elsewhere and revokes the whole session (401).
+    Sessions not renewed within REFRESH_IDLE end (401). Each renewal also
+    invalidates the previous access token and its command epoch; repeated job
+    writes are not retried by clients. Only credential hashes are persisted.
     """
     import re
     if not isinstance(refresh_token, str) or not re.fullmatch(r"bfr_[A-Za-z0-9_-]{43}", refresh_token):
@@ -183,16 +199,41 @@ def refresh(config: dict, refresh_token: object) -> dict:
     with LOCK:
         data = _load(config)
         hashed = digest(refresh_token)
+        now = time.time()
         session = next((s for s in data["sessions"]
                         if secrets.compare_digest(s.get("refresh_hash", ""), hashed)), None)
-        if not session or _fingerprint(_user(config, session["username"])) != session["fingerprint"]:
+        grace = None
+        if session is None:
+            grace = next((s for s in data["sessions"]
+                          if s.get("previous_refresh_hash")
+                          and secrets.compare_digest(s["previous_refresh_hash"], hashed)
+                          and now - s.get("rotated_at", 0) <= REFRESH_GRACE), None)
+            session = grace
+        if session is None:
+            reused = next((s for s in data["sessions"]
+                           if any(secrets.compare_digest(h, hashed) for h in s.get("retired_refresh_hashes", []))), None)
+            if reused is not None:
+                data["sessions"].remove(reused)  # Copied grant: end every holder's access.
+                _save(config, data)
+            raise MobileError("mobile_unauthorized", 401)
+        if _idle(session, now):
+            data["sessions"].remove(session)
+            _save(config, data)
+            raise MobileError("mobile_unauthorized", 401)
+        if _fingerprint(_user(config, session["username"])) != session["fingerprint"]:
             raise MobileError("mobile_unauthorized", 401)
         _limit(config, data, "refresh:" + session["id"], 30)
         token = "bfm_" + secrets.token_urlsafe(32)
-        session.update(token_hash=digest(token), expires_at=time.time() + SESSION_TTL, commands={})
+        rotated = "bfr_" + secrets.token_urlsafe(32)
+        retired = session.get("retired_refresh_hashes", []) + [session["refresh_hash"]]
+        session.update(token_hash=digest(token), expires_at=now + SESSION_TTL, commands={},
+                       refresh_hash=digest(rotated), rotated_at=now, refreshed_at=now,
+                       retired_refresh_hashes=retired[-RETIRED_LIMIT:])
+        if grace is None:
+            session["previous_refresh_hash"] = hashed
         _save(config, data)
         return {"access_token": token, "session_id": session["id"],
-                "expires_at": session["expires_at"], "scope": SCOPE}
+                "expires_at": session["expires_at"], "scope": SCOPE, "refresh_token": rotated}
 
 
 def authenticate(config: dict, token: str) -> dict:
@@ -216,7 +257,9 @@ def sessions(config: dict, username: str) -> dict:
                 "sessions": [dict({k: s[k] for k in ("id", "label", "created_at", "expires_at")},
                                   job_control=s.get("job_control", False),
                                   **({"logs": True} if s.get("logs") else {}),
-                                  **({"persistent": True} if s.get("refresh_hash") else {}))
+                                  **({"persistent": True,
+                                      "idle_expires_at": s.get("refreshed_at", s["created_at"]) + REFRESH_IDLE}
+                                     if s.get("refresh_hash") else {}))
                              for s in data["sessions"] if s["username"] == username]}
 
 
