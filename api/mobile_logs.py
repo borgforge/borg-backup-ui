@@ -20,6 +20,21 @@ def _history(handler) -> list:
     return handler._get_history("per_page=100&page=1")["entries"]
 
 
+def _event_rows(handler, event: str) -> list:
+    """Resolve an opaque history event ID, newest 100 first, then older records.
+
+    Paged mobile history (#760) exposes events beyond the snapshot window; their
+    logs resolve through the same unfiltered record source as that route.
+    """
+    def matches(rows):
+        return [r for r in rows if _id(str(r.get("job_key")) + str(_stamp(r.get("timestamp"))) + str(r.get("run_id"))) == event]
+    found = matches(_history(handler))
+    if not found:
+        from history_api import history_entries
+        found = matches(history_entries(handler.config))
+    return found
+
+
 def _retained(handler, row: dict, request: dict, *, running: bool = False) -> dict:
     """Read only a retained log referenced by the selected server-side record."""
     from history_api import get_history_log
@@ -50,7 +65,7 @@ def read_log(handler, body: dict) -> dict:
         raise auth.MobileError("mobile_bad_request", 400)
     try:
         if not live:
-            matches = [r for r in _history(handler) if _id(str(r.get("job_key")) + str(_stamp(r.get("timestamp"))) + str(r.get("run_id"))) == event]
+            matches = _event_rows(handler, event)
             if len(matches) != 1:
                 raise auth.MobileError("mobile_log_unavailable", 404)
             result = _retained(handler, matches[0], request)

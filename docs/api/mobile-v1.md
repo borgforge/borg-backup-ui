@@ -354,6 +354,12 @@ read once per request; the browser history pagination is unchanged). No paths,
 status file names, free-form errors or log content are projected. Rows with an
 invalid timestamp are omitted, as in the snapshot.
 
+History log reads by `event_id` first resolve within the newest 100 snapshot
+entries, then within the same unfiltered records, so logs of paged older events
+stay readable with the unchanged consent, confinement and identity checks. An
+identity matching more than one record stays unavailable (404).
+
 Focused regressions: `tests/test_mobile_monitoring.py` (stable ordering across
 new runs, retention gaps, bounds, invalid cursors, revocation during the read,
-route authorization, capability).
+route authorization, capability) and `tests/test_mobile_details.py` (older
+event log resolution, ambiguity).

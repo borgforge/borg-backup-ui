@@ -53,6 +53,8 @@ def test_history_exact_log_bounded_original_and_confined(config, tmp_path, monke
     monkeypatch.setattr(config_api, 'read_expanded_conf', lambda _: {'GLOBAL_LOG_DIR':str(logs)})
     row = {'job_key':'photos', 'timestamp':'2026-11-16T10:00:00Z', 'run_id':'run-12345', 'log_file':str(log)}
     h._get_history = lambda _: {'entries':[row]}
+    import history_api
+    monkeypatch.setattr(history_api, 'history_entries', lambda _: [row])
     event = api._id('photos'+api._stamp(row['timestamp'])+'run-12345')
     body = {'event_id':event}
     result = mobile_logs.read_log(h, body)
@@ -64,6 +66,24 @@ def test_history_exact_log_bounded_original_and_confined(config, tmp_path, monke
     outside = tmp_path / 'outside.log'; outside.write_text('must not read')
     log.unlink(); log.symlink_to(outside)
     with pytest.raises(auth.MobileError) as exc: mobile_logs.read_log(h, body)
+    assert exc.value.api_status == 404
+
+
+def test_older_paged_event_log_resolves_beyond_snapshot_window(config, tmp_path, monkeypatch):
+    import history_api
+    h, session = log_handler(config)
+    auth.log_permission(config, 'viewer', session['id'], True)
+    logs = tmp_path / 'logs'; logs.mkdir()
+    log = logs / 'older.log'; log.write_text('Older run complete\n')
+    monkeypatch.setattr(config_api, 'read_expanded_conf', lambda _: {'GLOBAL_LOG_DIR':str(logs)})
+    older = {'job_key':'photos', 'timestamp':'2025-01-01T10:00:00Z', 'run_id':'run-old', 'log_file':str(log)}
+    h._get_history = lambda _: {'entries':[]}  # Outside the newest-100 snapshot window (#760).
+    monkeypatch.setattr(history_api, 'history_entries', lambda _: [older])
+    event = api._id('photos'+api._stamp(older['timestamp'])+'run-old')
+    assert mobile_logs.read_log(h, {'event_id':event})['text'] == 'Older run complete\n'
+    monkeypatch.setattr(history_api, 'history_entries', lambda _: [older, dict(older)])
+    with pytest.raises(auth.MobileError) as exc:  # Ambiguous identities stay unavailable.
+        mobile_logs.read_log(h, {'event_id':event})
     assert exc.value.api_status == 404
 
 
