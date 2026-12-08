@@ -4003,7 +4003,6 @@ btn.addEventListener('click',doSetup);
             return
         qs = parse_qs(query or "")
         token = str((qs.get("token") or [""])[0] or "").strip()
-        token_json = json.dumps(token)
         try:
             recovery_token_info = _describe_admin_recovery_token(self.config, token)
         except Exception:
@@ -4069,7 +4068,7 @@ __RECOVERY_ACCOUNT__
 </div>
 </div></section></main>
 <script>
-const recoveryToken=__TOKEN__;
+const recoveryToken=new URLSearchParams(window.location.search).get("token") || "";
 const btn=document.getElementById('recovery-btn');const msg=document.getElementById('recovery-msg');const loginLink=document.getElementById('login-link');
 const i18nReady=window.BBUI.components.i18n.init().then(()=>{document.title=window.BBUI.components.i18n.t('auth.recoveryTitle');});
 function authT(key){return window.BBUI.components.i18n.t(key);}
@@ -4101,13 +4100,13 @@ finally{btn.classList.remove('loading');}}
 btn.addEventListener('click',doRecovery);
 ['recovery-password','recovery-password-confirm'].forEach(id=>document.getElementById(id).addEventListener('keydown',e=>{if(e.key==='Enter')doRecovery();}));
 </script></body></html>"""
-        html = html.replace("__TOKEN__", token_json)
         html = html.replace("__RECOVERY_ACCOUNT__", recovery_account_html)
         content = html.encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(content)))
-        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
         self.end_headers()
         self.wfile.write(content)
 
