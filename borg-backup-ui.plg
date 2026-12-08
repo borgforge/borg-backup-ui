@@ -2,7 +2,7 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "borg-backup-ui">
 <!ENTITY author    "Thorsten Steinberg">
-<!ENTITY version   "2026.11.26.1157">
+<!ENTITY version   "2026.12.08.1126">
 <!ENTITY github    "https://raw.githubusercontent.com/borgforge/borg-backup-ui">
 <!ENTITY pluginURL "&github;/main/&name;.plg">
 <!ENTITY bootdir   "/boot/config/plugins/&name;">
@@ -20,6 +20,29 @@
 
 <CHANGES>
 <![CDATA[
+###2026.12.08.1126###
+### Migration and compatibility
+
+- Compatible external Python 3.10-3.14 remains supported through explicit operator opt-in. The private-runtime update does not upgrade external providers or fix their interpreter defects. Jobs, profiles, reports and secrets are preserved; restart the service after upgrading without active jobs. Python 3.15 remains outside the accepted provider range. (#756, #705)
+- Review native HTTP(S) webhooks before upgrading: self-hosted Apprise API and Mattermost URLs require canonical provider URLs since Apprise 2.3. Settings > Notifications now checks all saved profiles, including disabled ones, and shows correction guidance without sending notifications. Validate and test corrected destinations before explicitly saving them. Profile IDs, references, settings and secrets are preserved; no automatic URL rewrite or disabling takes place. (#764, #749)
+- Restart Borg Backup UI after upgrading without active jobs. Running services keep their existing interpreter until restart; first use of the bundle requires extraction space in the private runtime directory. A missing or damaged bundle now reports a repair error instead of silently selecting external Python. (#767)
+- External Python 3.10-3.14 requires explicit administrator opt-in with BBUI_PYTHON_PROVIDER=external for a service start. The next ordinary UI restart or reboot uses the bundle again. No user data, configuration files or system Python are changed. (#767)
+
+### Bug Fixes
+
+- Prevent the reproduced recursive-pickle crash with an 8 MiB stack in the bundled runtime. The regression now checks all six pickle protocols; production stack limits remain unchanged. (#733, #756)
+
+### Security
+
+- Include the upstream protection against YAML configuration changing host-owned image paths and log masking. Borg Backup UI continues to use URL-only profiles and does not expose the affected YAML-loading path. (#764, #749)
+
+### Improvements
+
+- Update the private Python runtime to 3.14.10 using the verified upstream build from December 1, 2026. Keep SQLite 3.54.1 and include OpenSSL 3.5.10, Expat 2.11.0 and libffi 3.8.2. (#756, #758)
+- Update Apprise to 2.4.0 with 193 available notification providers, refreshed provider forms and upstream delivery fixes. Existing Python and optional-dependency support remain unchanged. (#764, #749)
+- Use the maintained bundled Python runtime by default, even when another compatible Python is installed. Plugin-supplied Python and native-library fixes now take effect without removing other plugins' interpreters. (#767)
+- Make repository overviews easier to scan with grouped statistics, aligned maintenance results and compact details. Add expandable folder navigation, direct path entry and a collapsible archive list to the read-only archive browser, matching Browse & Restore. (#769)
+
 ###2026.11.26.1157###
 ### Bug Fixes
 
@@ -30,15 +53,6 @@
 ### Security
 
 - Update SQLite in the bundled Python 3.13 runtime to 3.54.1 to address the tracked SQLite library vulnerabilities. The plugin includes the updated private runtime for offline use; an independently installed external Python remains managed by its provider. (#732, #706, #707, #708, #709, #710, #711, #712, #713, #714, #715, #718)
-
-###2026.11.11.1135###
-### Bug Fixes
-
-- Mount SMB storage before repository target validation, creation and import in initial setup and repository management, even when automatic mounting and Keep mounted are disabled. Keep the mount through Borg metadata reads, abort on mount failure and preserve pre-existing mounts. Previously misplaced local repositories are not automatically moved or deleted. (#726)
-
-### Improvements
-
-- Show SMB mount status automatically while the settings page is visible, using passive local mount observations over one live connection without repeated authentication-file reads. Keep Mount drive and Unmount drive as compact manual actions and distinguish the explicit connection/write test. No mount paths are changed. (#730)
 
 ]]>
 </CHANGES>
@@ -65,8 +79,8 @@ PLUGIN_DIR="/boot/config/plugins/${NAME}"
 PACKAGE_FILE="${PLUGIN_DIR}/${NAME}-${VERSION}.txz"
 PACKAGE_TMP="${PACKAGE_FILE}.tmp"
 PACKAGE_URL="&pkgurl;"
-EXPECTED_MD5="28d1bcd25fb1fc5968dbfb652f1f4035"
-EXPECTED_SHA256="75dbc82938b14c1075fccd195a992c1851469f2f882aa9f3d36c5cd6d65f07ea"
+EXPECTED_MD5="a443f944406cde2ee44efb3c828494e5"
+EXPECTED_SHA256="842ac50f81cd7c590a11b67c5689044ae9b68023b8f2462e07eb5ecdbaf85772"
 INSTALLED_MD5_FILE="${PLUGIN_DIR}/.installed-package-md5"
 VENDOR_DIR="${PLUGIN_DIR}/runtime/vendor"
 VENDOR_BUNDLE_DIR="${PLUGIN_DIR}/runtime/vendor-bundles"
