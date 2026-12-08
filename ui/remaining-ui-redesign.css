@@ -1846,7 +1846,7 @@
 .storage-archive-navigation .storage-archive-browser-breadcrumb { flex: 1 1 12rem; padding: 0; border: 0; overflow-wrap: anywhere; flex-wrap: wrap; background: none; }
 .storage-archive-path-details { min-width: 0; font-size: var(--ui-font-size-sm); }
 .storage-archive-path-details[open] { flex: 1 1 100%; }
-.storage-archive-path-details summary { cursor: pointer; color: var(--ui-color-primary); }
+.storage-archive-path-details summary { cursor: pointer; color: var(--ui-color-accent); }
 .storage-archive-path-form label { display: block; margin: 8px 0 4px; }
 .storage-archive-explorer { display: grid; grid-template-columns: minmax(10rem, 30%) minmax(0, 1fr); min-height: 0; }
 .storage-archive-folders { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 10px 6px; border-right: 1px solid var(--ui-color-border); background: var(--ui-color-surface-subtle); }

@@ -27,10 +27,18 @@ def test_storage_repository_details_focus_on_user_facing_metadata() -> None:
         "function renderStorageRepositoryArchives", 1
     )[0]
     assert "function storageRepositoryEncryption(repo, job)" in script
-    assert "storage.repositoryDisplayNameLabel" in details_panel
+    card_header = script.split("function renderStorageRepositoryCard(repo)", 1)[1].split(
+        "function storageRepositoryKey", 1
+    )[0]
+    # Identity, target and linked jobs remain in the card header without
+    # repeating them in the overview's repository details.
+    assert "storageRepositoryTitle(repo, null)" in card_header
+    assert "storageName(repo)" in card_header
+    assert "storageRepositoryJobsLabel(repo)" in card_header
+    assert "storage.repositoryDisplayNameLabel" not in details_panel
     assert "storage.repositoryDirectoryLabel" in details_panel
-    assert "storage.storageNameLabel" in details_panel
-    assert "storage.repositoryLinkedJobs" in details_panel
+    assert "storage.storageNameLabel" not in details_panel
+    assert "storage.repositoryLinkedJobs" not in details_panel
     assert "storage.location" not in details_panel
     assert "storage.repositoryPathLabel" in details_panel
     assert "storage.repositoryEncryption" in details_panel
