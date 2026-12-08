@@ -91,7 +91,8 @@ class _FakeApprise:
 
 def _fake_module():
     _FakeApprise.instances = []
-    return SimpleNamespace(Apprise=_FakeApprise, AppriseAsset=SimpleNamespace, __version__="1.2.3-test")
+    return SimpleNamespace(Apprise=_FakeApprise, AppriseAsset=SimpleNamespace,
+                           NotificationManager=lambda: {}, __version__="1.2.3-test")
 
 
 def test_supported_providers_uses_apprise_details() -> None:
@@ -294,3 +295,28 @@ def test_provider_logs_stay_private_after_delivery_returns(caplog):
         logging.getLogger("borg_backup_ui").warning("Application diagnostic")
     assert "fake-secret" not in caplog.text and "private body" not in caplog.text
     assert "Application diagnostic" in caplog.text
+
+
+@pytest.mark.parametrize('url,code', [
+    ('https://example.test/hooks/fake-secret', 'apprise_native_url_rejected'),
+    ('HTTP://example.test/unknown/fake-secret', 'apprise_native_url_rejected'),
+    ('mqtt://example.test/fake-secret', 'apprise_provider_unavailable'),
+    ('unknown://fake-secret', 'apprise_url_invalid'),
+    ('', 'apprise_url_missing'),
+])
+def test_rejected_url_diagnostics_never_send_or_expose_destination(url, code, caplog):
+    class RejectingApprise(_FakeApprise):
+        def add(self, value):
+            logging.getLogger('apprise').error(value)
+            return False
+
+        def notify(self, **kwargs):
+            pytest.fail('Rejected URL must not send')
+
+    module = SimpleNamespace(Apprise=RejectingApprise,
+                             NotificationManager=lambda: {'mqtt': SimpleNamespace(enabled=False)})
+    with caplog.at_level(logging.DEBUG):
+        result = apprise_adapter.send_notification(url, title='private title', body='private body', apprise_module=module)
+    assert not result.ok and result.message_code == code
+    for secret in ('fake-secret', 'example.test', 'private body', 'private title'):
+        assert secret not in result.message and secret not in caplog.text

@@ -267,10 +267,16 @@ def validate_url(
     vendor_dir: Path | str | None = None,
     apprise_module: ModuleType | Any | None = None,
 ) -> AppriseDeliveryResult:
-    """Validate a generic Apprise URL without sending a notification."""
+    """Parse an Apprise URL without delivery or changing saved configuration.
+
+    Return a secret-free result/code, distinguishing rejected native webhooks,
+    unavailable optional providers and other invalid URLs. Runtime load errors
+    raise AppriseAdapterError. Success confirms parsing, not reachability or
+    credentials; explicit test delivery is still required after correction.
+    """
     text = str(url or "").strip()
     if not text:
-        return AppriseDeliveryResult(False, "Apprise URL is empty.")
+        return AppriseDeliveryResult(False, "Apprise URL is empty.", "apprise_url_missing")
     if retired_notificationapi_url(text):
         return AppriseDeliveryResult(False, RETIRED_NOTIFICATIONAPI_MESSAGE, RETIRED_NOTIFICATIONAPI_CODE)
     if retired_chime_url(text):
@@ -280,9 +286,29 @@ def validate_url(
         with _suppress_apprise_logs():
             app = module.Apprise()
             if not bool(app.add(text)):
-                return AppriseDeliveryResult(False, "Apprise URL was rejected by the bundled runtime.")
+                scheme, separator, _ = text.partition("://")
+                scheme = scheme.lower()
+                manager = module.NotificationManager()
+                if separator and scheme in manager and not manager[scheme].enabled:
+                    return AppriseDeliveryResult(
+                        False, "This provider is unavailable in the bundled runtime. "
+                        "Optional dependencies or platform support may be required.",
+                        "apprise_provider_unavailable",
+                    )
+                if separator and scheme in {"http", "https"}:
+                    return AppriseDeliveryResult(
+                        False, "This native webhook URL is not accepted. Use the provider's canonical "
+                        "Apprise URL, preserving its destination and options, then test delivery. "
+                        "Saved settings and secrets are unchanged.",
+                        "apprise_native_url_rejected",
+                    )
+                return AppriseDeliveryResult(
+                    False, "Apprise URL was rejected by the bundled runtime.", "apprise_url_invalid",
+                )
     except Exception as exc:  # noqa: BLE001
-        return AppriseDeliveryResult(False, f"Apprise URL validation failed: {_safe_error(exc)}")
+        return AppriseDeliveryResult(
+            False, f"Apprise URL validation failed: {_safe_error(exc)}", "apprise_url_validation_failed",
+        )
     return AppriseDeliveryResult(True, "Apprise URL is valid.")
 
 

@@ -345,7 +345,11 @@
       "config_restore_test_level": "RESTORE_TEST_LEVEL must be 1, 2, or 3.",
       "config_non_negative_integer": "{key} must be a non-negative integer.",
       "retention_keep_all": "Prune is disabled for this job. Change its retention policy first.",
-      "job_exclusions_invalid": "Invalid exclusions: markers must be file names; files must use UTF-8 without BOM, at most 64 KiB and 4 KiB per line. Upload the file again if the managed copy is damaged."
+      "job_exclusions_invalid": "Invalid exclusions: markers must be file names; files must use UTF-8 without BOM, at most 64 KiB and 4 KiB per line. Upload the file again if the managed copy is damaged.",
+      "apprise_url_missing": "No notification URL is saved. Enter a provider URL and test delivery.",
+      "apprise_native_url_rejected": "This HTTP(S) webhook URL is not accepted by Apprise 2.4. Choose the provider and enter its canonical Apprise URL (for example, apprises:// for Apprise API or mmosts:// for Mattermost). Preserve HTTP/HTTPS, host, port, proxy path, authentication, recipients and options; Apprise API may need version=1. Do not just replace the URL scheme. Validate, test delivery, then explicitly save the correction. Saved settings and secrets remain unchanged.",
+      "apprise_provider_unavailable": "This provider is unavailable in the bundled runtime. Optional dependencies or platform support may be required. Choose a supported provider and test delivery. The saved URL is unchanged.",
+      "apprise_url_validation_failed": "The saved URL could not be checked. Review the provider settings and validate again; the URL has not been changed."
     }
   },
   "storage": {
@@ -3967,7 +3971,6 @@
     "waitingCountMany": "{count} waiting",
     "unknownCountOne": "{count} status unknown",
     "unknownCountMany": "{count} status unknown",
-
     "activeCount": "{count} active runs",
     "title": "Server resources",
     "live": "Live · every {seconds} s",

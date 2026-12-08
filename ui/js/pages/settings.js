@@ -5536,6 +5536,12 @@ function _appriseUrlPlaceholder(provider, urlSet = false) {
   return settingsT('apprise.urlPlaceholder');
 }
 
+/** Return the saved template (including older forms), or the provider default.
+ * Keeping saved forms avoids changing destinations merely by opening the editor.
+ * @param {string} provider Provider scheme.
+ * @param {Object} current Saved profile or current draft.
+ * @returns {string} Template selected for editing, or an empty string.
+ */
 function _appriseSelectedTemplate(provider, current = {}) {
   const templates = _appriseProviderTemplates(provider);
   const selected = String(current?.url_template || '').trim();
@@ -5544,6 +5550,7 @@ function _appriseSelectedTemplate(provider, current = {}) {
     const signature = _appriseTemplateSignature(selected);
     const compatible = templates.find((item) => _appriseTemplateSignature(item) === signature);
     if (compatible) return compatible;
+    if (String(current.provider || provider).trim().toLowerCase() === String(provider).trim().toLowerCase()) return selected;
   }
   return templates[0] || '';
 }
@@ -5552,6 +5559,7 @@ function _renderAppriseUrlBuilder(provider, current = {}) {
   const schema = String(provider || '').trim().toLowerCase();
   const templates = _appriseProviderTemplates(schema);
   const template = _appriseSelectedTemplate(schema, current);
+  if (template && !templates.includes(template)) templates.unshift(template);
   const keys = _appriseTemplateTokenKeys(template);
   if (!template || !keys.length) return '';
   const values = current?.url_fields && typeof current.url_fields === 'object' ? current.url_fields : {};
