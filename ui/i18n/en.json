@@ -528,6 +528,8 @@
     "repositoryArchiveName": "Archive",
     "repositoryArchiveCreated": "Created",
     "repositoryArchiveBrowseHint": "Select an archive to inspect its folders and files in a read-only view.",
+    "hideArchiveList": "Hide archive list",
+    "showArchiveList": "Show archive list",
     "repositoryArchiveBrowserTitle": "Archive contents",
     "repositoryArchiveBrowserReadOnly": "Read-only view",
     "repositoryArchiveBrowserClose": "Close archive view",

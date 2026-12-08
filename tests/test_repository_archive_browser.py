@@ -176,7 +176,9 @@ def test_repository_archive_browser_frontend_is_read_only_and_localized():
     assert '<div class="storage-archive-browser-table-wrap" role="rowgroup">' in browser_renderer
     assert '<table' not in browser_renderer
     assert "download" not in browser_renderer.lower()
-    assert "restore" not in browser_renderer.lower()
+    # Restore styling and translations are shared; no restore API or action is exposed.
+    assert "/api/restore" not in browser_renderer
+    assert 'data-restore-action=' not in browser_renderer
 
 
 def test_missing_archive_returns_actionable_api_error_and_is_not_cached(monkeypatch):

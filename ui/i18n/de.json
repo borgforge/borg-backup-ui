@@ -528,6 +528,8 @@
     "repositoryArchiveName": "Archiv",
     "repositoryArchiveCreated": "Erstellt",
     "repositoryArchiveBrowseHint": "Wähle ein Archiv aus, um seine Ordner und Dateien schreibgeschützt anzusehen.",
+    "hideArchiveList": "Archivliste ausblenden",
+    "showArchiveList": "Archivliste anzeigen",
     "repositoryArchiveBrowserTitle": "Archivinhalt",
     "repositoryArchiveBrowserReadOnly": "Schreibgeschützte Ansicht",
     "repositoryArchiveBrowserClose": "Archivansicht schließen",
