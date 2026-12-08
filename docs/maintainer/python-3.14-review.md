@@ -131,10 +131,20 @@ by bundle hash. Old extracted trees remain until reboot for existing workers;
 system Python and global site-packages are untouched. Upgrade without active
 jobs and restart the service to reconsider the runtime selection.
 
-An external Python 3.10-3.14 that passes the existing probe remains preferred.
-The private 3.14 package neither upgrades that provider nor fixes #733 for an
-external 3.13 interpreter. Python 3.15 remains rejected pending #705. Provider
-selection does not change while the service is running.
+The later maintainer request to fix BBUI-DEP-002 explicitly supersedes #756's
+original external-first decision. #767 makes the bundled runtime the default;
+PATH Python is not executed and a broken bundle does not silently select it.
+An operator can opt into a compatible external Python 3.10-3.14 for a particular
+service start with `BBUI_PYTHON_PROVIDER=external`. That provider's defects are
+not fixed by the private bundle. Python 3.15 remains rejected pending #705.
+An active service, including a pre-upgrade external selection, remains pinned
+until restart. An ordinary later restart or reboot returns to bundled mode.
+See [selection and isolation](python-runtime.md#selection-and-isolation) for
+exact opt-in scope, diagnostics and the changed manual acceptance matrix.
+
+Candidate 2026.12.08.0823 contains the Python migration but predates #767; it
+must not be used as evidence that the bundled-first policy is fixed. A new
+candidate from the extended PR is required.
 
 Before stable approval, the maintainer still tests Unraid 6.12.5 and supported
 7.x: fresh install, upgrade, API/pages, backup/restore/restore tests, actual

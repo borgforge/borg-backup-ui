@@ -2,6 +2,8 @@
 # Select/stage Python for independent entrypoints; never modify system Python.
 # --select refreshes the stopped service selection; --status prints JSON.
 # --exec SCRIPT [ARGS...] preserves a running service's selected interpreter.
+# Stopped-service selection defaults to bundled. BBUI_PYTHON_PROVIDER=external
+# explicitly opts into a compatible PATH provider for this invocation/start.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 STATE="${BBUI_RUNTIME_STATE:-/run/borg-backup-ui}"
@@ -40,13 +42,19 @@ if [ "$RUNNING" = 1 ]; then
   export BBUI_PYTHON_SOURCE="$(sed -n '2p' "$STATE/selected-python")"
   RESULT="$(probe)" || fail "Selected Python is unavailable while the service is running. Restart Borg Backup UI to select its private runtime."
 else
-  PYTHON="$(command -v python3 || true)"
-  if [ -n "$PYTHON" ]; then PYTHON="$(readlink -f -- "$PYTHON")" || PYTHON=""; fi
-  export BBUI_PYTHON_SOURCE=external
-  RESULT=""
-  if [ -n "$PYTHON" ] && [[ "$PYTHON" = /* ]]; then RESULT="$(probe)" || RESULT=""; fi
-  if [ -z "$RESULT" ]; then
-    echo "External Python absent or incompatible; selecting the bundled runtime. / Mitgelieferte Python-Laufzeit wird verwendet." >&2
+  PROVIDER="${BBUI_PYTHON_PROVIDER-bundled}"
+  case "$PROVIDER" in
+    bundled|external) ;;
+    *) fail "Invalid Python provider. Use bundled or explicitly opt in with BBUI_PYTHON_PROVIDER=external." ;;
+  esac
+  if [ "$PROVIDER" = external ]; then
+    PYTHON="$(command -v python3 || true)"
+    if [ -n "$PYTHON" ]; then PYTHON="$(readlink -f -- "$PYTHON")" || PYTHON=""; fi
+    export BBUI_PYTHON_SOURCE=external
+    [ -n "$PYTHON" ] && [[ "$PYTHON" = /* ]] || fail "Requested external Python is missing. Remove BBUI_PYTHON_PROVIDER to use the bundled runtime."
+    RESULT="$(probe)" || fail "Requested external Python is incompatible. Remove BBUI_PYTHON_PROVIDER to use the bundled runtime."
+  else
+    echo "Selecting the bundled Python runtime. / Mitgelieferte Python-Laufzeit wird verwendet." >&2
     export BBUI_PYTHON_SOURCE=bundled
     META="$ROOT/runtime/python/python-runtime.json"
     [ -f "$META" ] || fail "Private Python metadata is missing. Reinstall Borg Backup UI."

@@ -8,8 +8,8 @@ user journey. See [documentation maintenance](maintainer/documentation-style.md)
 for review and validation rules.
 
 
-Web UI for Borg Backup on Unraid. The plugin uses only the Python standard
-library, but requires an installed Python 3 runtime on Unraid.
+Web UI for Borg Backup on Unraid. The plugin includes its private Python
+runtime and notification dependencies; no additional Python provider is required.
 
 ## Purpose
 
@@ -36,10 +36,11 @@ library, but requires an installed Python 3 runtime on Unraid.
 ## Runtime Requirement
 
 - Unraid 6.12.5 through 7.x; Unraid 8 remains outside this plugin line.
-- Builds containing #548 use compatible external Python 3.10-3.14 or a bundled,
-  isolated fallback. No extra Python download or pip installation at boot.
-- The first stable release with this feature is pending Unraid validation and
-  release approval. Earlier stable versions still require Python 3 for Unraid.
+- Use the bundled, isolated Python runtime by default (#767). External Python
+  3.10-3.14 is an explicit operator opt-in, not an automatic fallback. No extra
+  Python download or pip installation at boot.
+- Stable 2026.11.26.1157 already includes private Python. The 3.14 update and
+  bundled-first selection require their own test acceptance and release approval.
 - See [private runtime ownership and validation](maintainer/python-runtime.md).
 
 ## Target Paths on Unraid

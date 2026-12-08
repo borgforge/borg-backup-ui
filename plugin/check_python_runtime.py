@@ -145,17 +145,26 @@ def check(work: Path, tests: bool = False) -> None:
         assert json.loads(result)['ok']
         assert not marker.exists()
         subprocess.run([*command, str(ROOT / 'plugin/check_apprise_runtime.py'), str(vendor)], env=env, check=True)
-    # Test real offline extraction too, forcing an incompatible external candidate.
+    # Default selection must not execute a PATH provider, even before staging.
     commands = work / 'commands'
     commands.mkdir(exist_ok=True)
-    (commands / 'python3').write_text('#!/bin/sh\nexit 1\n')
+    external_marker = work / 'unexpected-external-execution'
+    (commands / 'python3').write_text(f'#!/bin/sh\ntouch "{external_marker}"\nexit 1\n')
     (commands / 'python3').chmod(0o755)
     launch_env = {**env, 'PATH': str(commands) + ':' + os.environ['PATH'],
+                  'BBUI_PYTHON_PROVIDER': 'bundled',
                   'BBUI_RUNTIME_STATE': str(work / 'ram'), 'BBUI_RUNTIME_ROOT': str(work / 'executable-ram/python'), 'BBUI_SERVICE_PIDFILE': str(work / 'service.pid')}
     status = json.loads(subprocess.check_output(['bash', str(runtime / 'launch.sh'), '--status'], env=launch_env, text=True))
     assert status['source'] == 'bundled' and status['version'] == meta['version']
+    assert not external_marker.exists()
     assert Path(status['path']).is_relative_to(work / 'executable-ram/python')
     check_recursive_pickle(Path(status['path']))
+    # Explicit operator opt-in keeps the external provider contract available.
+    external_env = {**launch_env, 'PATH': os.environ['PATH'], 'BBUI_PYTHON_PROVIDER': 'external'}
+    external_status = json.loads(subprocess.check_output(
+        ['bash', str(runtime / 'launch.sh'), '--status'], env=external_env, text=True))
+    assert external_status['source'] == 'external'
+    assert Path(external_status['path']).resolve() == Path(sys.executable).resolve()
     import re
     ceiling = tuple(map(int, meta['glibc_minimum'].split('.')))
     install = private.parent.parent

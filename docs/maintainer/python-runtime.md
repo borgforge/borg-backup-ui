@@ -27,8 +27,9 @@ fictitious shipped-runtime baseline. The initial supplier is
 CPython 3.14.10, ordinary GIL, x86_64-unknown-linux-gnu (not v2/v3).
 The accepted series are deliberately bounded; Python 3.15 remains deferred in
 #705. External Python 3.10 through 3.14 must pass the same import/operation probe.
-External providers remain preferred and are not upgraded by the private bundle;
-the #733 fix is only verified for the bundled runtime.
+The bundled runtime is preferred by default (#767). External providers require
+explicit opt-in and are not upgraded by the private bundle; the #733 fix is
+only verified for the bundled runtime.
 Compatibility with an old external version is not an upstream support guarantee.
 
 For unmodified upstream builds, the full provenance archive, supplier-stripped
@@ -182,12 +183,37 @@ no runtime downloads on Unraid.
 
 ## Selection and isolation
 
-The Bash launcher works without Python and serializes staging with flock. It
-probes an absolute external python3 path with a timeout and `-E -s -S`, then uses
-the bundled fallback when absent/incompatible. A running service pins helpers to
-its selected path; a subsequently installed provider is reconsidered only after
-service stop/restart. Removal of the active external binary produces an error
-for new helpers rather than silently switching them; restart selects fallback.
+The Bash launcher works without Python and serializes staging with flock.
+It selects the checksum-verified bundled runtime by default, even when a
+compatible `python3` is present on PATH (#767 / BBUI-DEP-002). It never executes
+an external candidate in default mode; a missing, corrupt or unexecutable
+bundle produces a repair error rather than silently selecting a host provider.
+First use requires extraction space/RAM in the private executable tree.
+
+An operator can explicitly set `BBUI_PYTHON_PROVIDER=external` for one invocation
+or service start. `bundled` is the default when the variable is absent; any
+other value, including an empty value, is rejected for a stopped service.
+External mode resolves the absolute PATH `python3` target and requires the same
+time-bounded, isolated `-E -s -S` compatibility probe. A missing/incompatible
+requested external interpreter fails with guidance to remove the override.
+For example, after stopping active jobs, an administrator can opt in for a
+service restart:
+
+```bash
+BBUI_PYTHON_PROVIDER=external /etc/rc.d/rc.borg_backup_ui restart
+```
+
+This is an advanced, per-start environment override, not a persisted UI setting.
+A later ordinary UI restart or reboot selects the bundle again. No configuration
+file or system Python is rewritten. External providers remain the operator's
+responsibility, including their Python/native security updates and #733.
+
+A running service pins helpers to its selected path and source; environment
+changes or installed providers do not switch it. This also preserves a service
+already running externally across the code upgrade. On the next ordinary stop
+and start, the bundled default applies. Removal of an active external binary
+produces an error for helpers rather than silently switching them; restart
+without the override selects the private runtime.
 
 Backup/scheduler, restore, resource workers, recovery and notifications use the
 parent's absolute interpreter with host startup customizations and sites disabled.
@@ -362,10 +388,16 @@ passed here. Future 7.x versions require new validation.
 
 - Fresh install without Python: offline boot, API/UI, admin recovery, notification,
   manual and scheduled backup, browse/restore and restore test.
-- Suitable external Python: repeat those operations; verify external diagnostics.
-- Missing, old, incomplete or unusable external Python: verify private fallback.
-- Install a compatible provider while running: no switch; restart then selects
-  external. Remove external between starts and reboot: private recovery.
+- Suitable external Python on PATH: verify bundled selection without executing
+  the external candidate. Repeat with explicit external opt-in and verify
+  external diagnostics. Without opt-in, missing/old/unusable external Python
+  must not change bundled selection.
+- Missing/corrupt bundle with external Python available: default selection must
+  fail without external fallback. Invalid preferences and unusable explicitly
+  requested external Python must also fail with actionable diagnostics.
+- Install a compatible provider or change preference while running: no switch.
+  Restart without the override and reboot: bundled selection. An active
+  pre-upgrade external selection remains pinned until restart.
 - Missing/removed active interpreter: visible error; controlled restart recovers.
 - Upgrade: configs, jobs, reports, secrets and repositories preserved; active
   workers not switched to another tree. Other plugins' Python remains intact.
