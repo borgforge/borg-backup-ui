@@ -655,8 +655,11 @@ function renderStorageRepositoryOverview(repo, job) {
   const infoBusy = String(repo?.last_info_refresh_status || '').toLowerCase() === 'busy';
   const stats = renderRepositoryStats(repo) || `<div class="storage-repository-empty-state"><p>${storageT(infoBusy ? 'storage.repositoryInfoBusy' : 'storage.repositoryInfoMissing')}</p>${!infoBusy && infoError ? `<small>${escHtml(infoError)}</small>` : ''}</div>`;
   return `<div class="storage-repository-overview">
+    <section class="storage-overview-section storage-overview-statistics">
     <div class="storage-section-heading storage-statistics-heading"><div><h3>${storageT('storage.repositoryStatistics')}</h3>${renderStorageWorkspaceHeader(repo)}</div><button class="btn btn-secondary btn-sm" data-storage-action="repository-info" data-repository-key="${escHtml(storageRepositoryKey(repo))}" title="${escHtml(storageT('storage.repositoryRefreshInfoHint'))}">${storageT('storage.repositoryRefreshInfo')}</button></div>
     ${stats}
+    </section>
+    <section class="storage-overview-section storage-overview-health">
     <div class="storage-section-heading"><div><h3>${storageT('storage.repositoryHealth')}</h3><p>${storageT('storage.repositoryHealthHint')}</p></div></div>
     <div class="storage-maintenance-summary-grid">
       ${renderStorageMaintenanceCard(repo, 'check')}
@@ -664,15 +667,15 @@ function renderStorageRepositoryOverview(repo, job) {
       ${renderStorageMaintenanceCard(repo, 'prune', { job })}
       ${renderStorageMaintenanceCard(repo, 'compact')}
     </div>
+    </section>
+    <section class="storage-overview-section storage-overview-details">
     <div class="storage-section-heading"><div><h3>${storageT('storage.repositoryDetails')}</h3><p>${storageT('storage.repositoryDetailsHint')}</p></div></div>
     <div class="storage-repository-detail-grid storage-repository-facts">
-      ${storageDetailItem('storage.repositoryDisplayNameLabel', storageRepositoryTitle(repo, job))}
       ${storageDetailItem('storage.repositoryDirectoryLabel', storageRepositoryName(repo))}
-      ${storageDetailItem('storage.storageNameLabel', storageName(repo))}
-      ${storageDetailItem('storage.repositoryLinkedJobs', storageRepositoryJobsLabel(repo))}
       ${storageDetailItem('storage.repositoryEncryption', storageRepositoryEncryption(repo, job))}
       ${storageDetailItem('storage.repositoryPathLabel', repo.path_display || repo.path_raw || '', 'span-3')}
     </div>
+    </section>
   </div>`;
 }
 
@@ -750,10 +753,10 @@ function renderStorageRepositoryArchives(repo) {
   const ranges = storageState.archiveRanges[key] || [{start:0, end:archives.length}];
   const page = Math.max(0, Math.min(Number(storageState.archivePages[key] || 0), ranges.length - 1));
   const canDelete = cache.data.can_delete === true && !!cache.data.repository_id;
-  return `<div class="storage-archive-toolbar"><strong>${storageCount(storageRepositoryArchiveCount(repo) ?? archives.length, 'storage.archiveCountOne', 'storage.archiveCountMany')}</strong><button class="btn btn-secondary btn-sm" data-storage-action="refresh-repository-archives" data-repository-key="${escHtml(key)}">${storageT('storage.refresh')}</button></div>
+  return `<div class="storage-archive-toolbar"><strong>${storageCount(storageRepositoryArchiveCount(repo) ?? archives.length, 'storage.archiveCountOne', 'storage.archiveCountMany')}</strong><span class="storage-archive-toolbar-actions">${browser?.archive ? `<button type="button" class="btn btn-secondary btn-sm" data-storage-action="toggle-archive-list" aria-expanded="${!browser.listCollapsed}">${escHtml(storageT(browser.listCollapsed ? 'storage.showArchiveList' : 'storage.hideArchiveList'))}</button>` : ''}<button class="btn btn-secondary btn-sm" data-storage-action="refresh-repository-archives" data-repository-key="${escHtml(key)}">${storageT('storage.refresh')}</button></span></div>
     <p class="storage-archive-intro">${escHtml(storageT('storage.repositoryArchiveBrowseHint'))}</p>
-    <div class="storage-archive-layout ${browser?.archive ? 'has-browser' : ''}">
-      <div class="storage-archive-column" data-archive-repository-key="${escHtml(key)}">
+    <div class="storage-archive-layout ${browser?.archive ? 'has-browser' : ''} ${browser?.listCollapsed ? 'is-list-collapsed' : ''}">
+      <div class="storage-archive-column" data-archive-repository-key="${escHtml(key)}"${browser?.listCollapsed ? ' hidden' : ''}>
       ${renderStorageArchivePagination(page, ranges, archives.length, 'top')}
       <div class="storage-archive-list ${canDelete ? 'can-delete' : ''}"><header><span></span><strong>${storageT('storage.repositoryArchiveName')}</strong><strong>${storageT('storage.repositoryArchiveCreated')}</strong><span></span></header>${archives.map((archive) => {
         const name = String(archive.name || '');
@@ -861,7 +864,7 @@ function resetStorageArchiveBrowser() {
 
 function storageArchiveBrowserBreadcrumb(browser) {
   const parts = String(browser.path || '').split('/').filter(Boolean);
-  const buttons = [`<button type="button" data-storage-action="browse-repository-archive-path" data-path="">/</button>`];
+  const buttons = [`<button type="button" data-storage-action="browse-repository-archive-path" data-path="">${escHtml(storageT('restore.archiveRoot'))}</button>`];
   for (let index = 0; index < parts.length; index += 1) {
     const path = parts.slice(0, index + 1).join('/');
     const current = index === parts.length - 1;
@@ -899,39 +902,169 @@ function renderStorageArchiveBrowser(browser) {
   }
   return `<section class="storage-archive-browser" aria-label="${escHtml(storageT('storage.repositoryArchiveBrowserTitle'))}">
     <header><div><small>${escHtml(storageT('storage.repositoryArchiveBrowserReadOnly'))}</small><h3>${escHtml(browser.archive)}</h3></div><button type="button" class="storage-archive-browser-close" data-storage-action="close-repository-archive" aria-label="${escHtml(storageT('storage.repositoryArchiveBrowserClose'))}">×</button></header>
-    <nav class="storage-archive-browser-breadcrumb" aria-label="${escHtml(storageT('storage.repositoryArchiveBrowserPath'))}">${storageArchiveBrowserBreadcrumb(browser)}</nav>
-    ${content}
+    <div class="storage-archive-navigation">
+      <nav class="storage-archive-browser-breadcrumb" aria-label="${escHtml(storageT('storage.repositoryArchiveBrowserPath'))}">${storageArchiveBrowserBreadcrumb(browser)}</nav>
+      <details class="storage-archive-path-details"><summary>${escHtml(storageT('restore.enterArchivePath'))}</summary>
+        <form class="storage-archive-path-form"><label for="storage-archive-path">${escHtml(storageT('restore.archiveFolder'))}</label><div class="restore-path-entry"><input id="storage-archive-path" class="form-input mono" data-storage-action="archive-path-input" value="${escHtml('/' + browser.path)}" autocomplete="off" spellcheck="false"><button type="submit" class="btn btn-secondary btn-sm">${escHtml(storageT('restore.openFolder'))}</button></div></form>
+      </details>
+    </div>
+    <div class="storage-archive-explorer">
+      <nav class="storage-archive-folders" aria-label="${escHtml(storageT('restore.folderTree'))}"><h4>${escHtml(storageT('restore.folderTree'))}</h4><p>${escHtml(storageT('restore.folderTreeHint'))}</p><div class="storage-archive-tree">${storageArchiveTree(browser)}</div></nav>
+      <div class="storage-archive-content" aria-busy="${browser.loading}">${content}</div>
+    </div>
   </section>`;
 }
 
+/** Return/create one directory node in this archive's lazily loaded tree. */
+function storageArchiveNode(browser, path) {
+  if (!browser.nodes.has(path)) browser.nodes.set(path, { path, children: [], loaded: false, error: '' });
+  return browser.nodes.get(path);
+}
+
+/** Remember directory children and ancestors for direct path navigation. */
+function storageRememberArchiveDirectory(browser, path, files) {
+  const parts = path ? path.split('/') : [];
+  let parent = '';
+  storageArchiveNode(browser, parent);
+  for (let i = 0; i < parts.length; i++) {
+    const child = parts.slice(0, i + 1).join('/');
+    const node = storageArchiveNode(browser, parent);
+    if (!node.children.includes(child)) node.children.push(child);
+    storageArchiveNode(browser, child);
+    parent = child;
+  }
+  const node = storageArchiveNode(browser, path);
+  node.children = files.filter(file => file.type === 'd' && typeof file.path === 'string'
+    && file.path !== path && file.path.startsWith(path ? path + '/' : '')
+    && !file.path.slice(path ? path.length + 1 : 0).includes('/'))
+    .map(file => { storageArchiveNode(browser, file.path); return file.path; });
+  node.loaded = true;
+  node.error = '';
+}
+
+/** Render the same expand/select folder controls used by Browse & Restore. */
+function storageArchiveTree(browser) {
+  if (!browser.nodes) return '';
+  const render = (path, depth = 0) => {
+    const node = browser.nodes.get(path);
+    if (!node || depth > 64) return '';
+    const expanded = browser.expanded.has(path);
+    const name = path ? path.split('/').pop() : storageT('restore.archiveRoot');
+    return `<li><div class="restore-tree-row${browser.path === path ? ' is-current' : ''}">
+      ${!node.loaded || node.children.length ? `<button type="button" class="restore-tree-toggle" data-storage-action="archive-tree-toggle" data-path="${escHtml(path)}" aria-expanded="${expanded}" aria-label="${escHtml(storageT(expanded ? 'restore.collapseFolder' : 'restore.expandFolder', { name }))}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 3 5 5-5 5"/></svg></button>` : '<span class="restore-tree-spacer"></span>'}
+      <button type="button" class="restore-tree-name" data-storage-action="browse-repository-archive-path" data-path="${escHtml(path)}" ${browser.path === path ? 'aria-current="location"' : ''} title="${escHtml('/' + path)}"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 5h6l2 2h8v10H2z"/></svg><span>${escHtml(name)}</span></button>
+      </div>${expanded && browser.requests.has(path) ? `<small class="restore-tree-note" role="status">${escHtml(storageT('restore.loadingFolders'))}</small>` : ''}
+      ${expanded && node.error ? `<div class="restore-tree-note" role="alert">${escHtml(node.error)} <button type="button" class="btn btn-secondary btn-sm" data-storage-action="archive-tree-retry" data-path="${escHtml(path)}">${escHtml(storageT('restore.retryFolders'))}</button></div>` : ''}
+      ${expanded && node.children.length ? `<ul>${node.children.map(child => render(child, depth + 1)).join('')}</ul>` : ''}</li>`;
+  };
+  return `<ul>${render('')}</ul>`;
+}
+
+/** Refresh only the active browser, retaining keyboard focus, draft path and scroll. */
+function storageRefreshArchiveBrowser(browser) {
+  if (storageState.archiveBrowser !== browser || storageState.selectedTab !== 'archives') return;
+  const element = document.querySelector('.storage-archive-browser:not(.storage-archive-browser-placeholder)');
+  if (!element) return;
+  const focused = document.activeElement;
+  const focusData = element.contains(focused) && focused.dataset.storageAction ? { ...focused.dataset } : null;
+  const input = element.querySelector('#storage-archive-path');
+  const detailsOpen = element.querySelector('details')?.open;
+  const draft = input?.value;
+  const selection = focused === input ? [input.selectionStart, input.selectionEnd] : null;
+  const treeScroll = element.querySelector('.storage-archive-tree')?.scrollTop || 0;
+  const filesScroll = element.querySelector('.storage-archive-browser-table-viewport')?.scrollTop || 0;
+  element.outerHTML = renderStorageArchiveBrowser(browser);
+  const updated = document.querySelector('.storage-archive-browser:not(.storage-archive-browser-placeholder)');
+  updated.querySelector('details').open = !!detailsOpen;
+  if (detailsOpen && draft !== undefined) updated.querySelector('#storage-archive-path').value = draft;
+  updated.querySelector('.storage-archive-tree').scrollTop = treeScroll;
+  const table = updated.querySelector('.storage-archive-browser-table-viewport');
+  if (table) table.scrollTop = filesScroll;
+  if (focusData) {
+    const controls = Array.from(updated.querySelectorAll('[data-storage-action]'));
+    const control = controls.find(node => Object.entries(focusData).every(([key, value]) => node.dataset[key] === value))
+      || controls.find(node => node.classList.contains('restore-tree-name') && node.dataset.path === focusData.path);
+    control?.focus({preventScroll: true});
+    if (selection && control?.setSelectionRange) control.setSelectionRange(...selection);
+  }
+}
+
+/** Fetch one directory, sharing in-flight reads. Old archive responses never update the UI. */
+async function storageFetchArchiveDirectory(browser, path) {
+  if (browser.requests.has(path)) return browser.requests.get(path);
+  const request = (async () => {
+    const query = new URLSearchParams({ repository_key: browser.repositoryKey, archive: browser.archive, path });
+    const response = await fetch(`/api/repositories/archive-files?${query.toString()}`);
+    const data = await response.json();
+    if (!response.ok || data?.error) throw new Error(apiErrorMessage(data, response.status));
+    if (!Array.isArray(data?.files)) throw new Error(apiErrorMessage({code: 'internal_error'}));
+    if (storageState.archiveBrowser === browser) storageRememberArchiveDirectory(browser, path, data.files);
+    return data.files;
+  })();
+  browser.requests.set(path, request);
+  storageRefreshArchiveBrowser(browser);
+  try { return await request; }
+  finally { browser.requests.delete(path); }
+}
+
+/** Expand/collapse a folder without navigating; failed loads offer an explicit retry. */
+async function storageToggleArchiveFolder(path, retry = false) {
+  const browser = storageState.archiveBrowser;
+  if (!browser.nodes) return;
+  if (!retry && browser.expanded.has(path)) {
+    browser.expanded.delete(path);
+    storageRefreshArchiveBrowser(browser);
+    return;
+  }
+  browser.expanded.add(path);
+  const node = storageArchiveNode(browser, path);
+  node.error = '';
+  if (!node.loaded || retry) {
+    try { await storageFetchArchiveDirectory(browser, path); }
+    catch (error) { node.error = error.message || storageT('storage.error'); }
+  }
+  storageRefreshArchiveBrowser(browser);
+}
+
+/** Submit the archive-relative path on Enter or Open; backend validation remains authoritative. */
+function onStorageArchivePathSubmit(event) {
+  if (!event.target.matches('.storage-archive-path-form')) return;
+  event.preventDefault();
+  const browser = storageState.archiveBrowser;
+  const path = event.target.querySelector('input').value;
+  event.target.closest('details').open = false;
+  return loadRepositoryArchiveFiles(browser.repositoryKey, browser.archive, path);
+}
+
+/** Navigate read-only archive contents. Each navigation ignores superseded async responses. */
 async function loadRepositoryArchiveFiles(repositoryKey, archive, path = '') {
   const key = String(repositoryKey || '').trim();
   const archiveName = String(archive || '');
-  const archivePath = String(path || '');
+  const archivePath = String(path || '').replace(/^\/+|\/+$/g, '');
   if (!key || !archiveName) return;
-  storageState.archiveBrowser = {
-    repositoryKey: key,
-    archive: archiveName,
-    path: archivePath,
-    files: [],
-    loading: true,
-    error: '',
-  };
-  if (storageState.data && storageState.selectedRepositoryKey === key) renderStorage(storageState.data);
-  try {
-    const query = new URLSearchParams({ repository_key: key, archive: archiveName, path: archivePath });
-    const response = await fetch(`/api/repositories/archive-files?${query.toString()}`);
-    const data = await response.json();
-    if (!response.ok) throw new Error(apiErrorMessage(data, response.status));
-    const current = storageState.archiveBrowser;
-    if (current.repositoryKey !== key || current.archive !== archiveName || current.path !== archivePath) return;
-    storageState.archiveBrowser = { ...current, files: Array.isArray(data.files) ? data.files : [], loading: false, error: '' };
-  } catch (error) {
-    const current = storageState.archiveBrowser;
-    if (current.repositoryKey !== key || current.archive !== archiveName || current.path !== archivePath) return;
-    storageState.archiveBrowser = { ...current, files: [], loading: false, error: error.message || storageT('storage.error') };
+  let browser = storageState.archiveBrowser;
+  const fresh = browser.repositoryKey !== key || browser.archive !== archiveName || !browser.nodes;
+  if (fresh) {
+    browser = { repositoryKey: key, archive: archiveName, nodes: new Map(), expanded: new Set(['']), requests: new Map(), navigation: 0, listCollapsed: false };
+    storageState.archiveBrowser = browser;
+    storageArchiveNode(browser, '');
   }
-  if (storageState.data && storageState.selectedRepositoryKey === key && storageState.selectedTab === 'archives') renderStorage(storageState.data);
+  const navigation = ++browser.navigation;
+  Object.assign(browser, {path: archivePath, files: [], loading: true, error: ''});
+  if (fresh && storageState.data && storageState.selectedRepositoryKey === key) renderStorage(storageState.data);
+  else storageRefreshArchiveBrowser(browser);
+  try {
+    const files = await storageFetchArchiveDirectory(browser, archivePath);
+    if (storageState.archiveBrowser !== browser || browser.navigation !== navigation) return;
+    Object.assign(browser, {files, loading: false});
+    const parts = archivePath ? archivePath.split('/') : [];
+    browser.expanded.add('');
+    for (let i = 1; i <= parts.length; i++) browser.expanded.add(parts.slice(0, i).join('/'));
+  } catch (error) {
+    if (storageState.archiveBrowser !== browser || browser.navigation !== navigation) return;
+    Object.assign(browser, {files: [], loading: false, error: error.message || storageT('storage.error')});
+  }
+  storageRefreshArchiveBrowser(browser);
 }
 
 function renderStorageRepositoryMaintenance(repo, job) {
@@ -1103,11 +1236,11 @@ function renderRepositoryStats(repo) {
   const unique = Number(stats.unique_csize || 0);
   const saving = total > 0 ? `${Math.max(0, (1 - (unique / total)) * 100).toFixed(0)}%` : '—';
   return `<div class="storage-repository-stats">
-    ${storageDetailItem('storage.repositoryTotalSize', storageFormatBytes(total))}
-    ${storageDetailItem('storage.repositoryCompressedSize', storageFormatBytes(stats.total_csize))}
     ${storageDetailItem('storage.repositoryDeduplicatedSize', storageFormatBytes(unique))}
     ${storageDetailItem('storage.repositorySaving', saving)}
     ${storageDetailItem('storage.repositoryArchiveCount', String(storageRepositoryArchiveCount(repo) ?? '—'))}
+    ${storageDetailItem('storage.repositoryTotalSize', storageFormatBytes(total))}
+    ${storageDetailItem('storage.repositoryCompressedSize', storageFormatBytes(stats.total_csize))}
     ${storageDetailItem('storage.repositoryLatestArchiveFiles', Number.isSafeInteger(stats.latest_archive_files) && stats.latest_archive_files >= 0 ? stats.latest_archive_files.toLocaleString(window.BBUI?.components?.i18n?.getLanguage?.() || 'de') : '—')}
   </div>`;
 }
@@ -1221,6 +1354,14 @@ function onStorageContentClick(event) {
       el.dataset.archive || '',
       '',
     );
+  }
+  if (action === 'toggle-archive-list') {
+    storageState.archiveBrowser.listCollapsed = !storageState.archiveBrowser.listCollapsed;
+    renderStorage(storageState.data);
+    return;
+  }
+  if (action === 'archive-tree-toggle' || action === 'archive-tree-retry') {
+    return storageToggleArchiveFolder(el.dataset.path || '', action === 'archive-tree-retry');
   }
   if (action === 'browse-repository-archive-path') {
     const browser = storageState.archiveBrowser;
