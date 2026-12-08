@@ -2,12 +2,13 @@
 
 ## Release status and ownership
 
-Published stable **2026.11.11.1135** contains the private CPython 3.13.18
-runtime based on supplier build 20261026, including SQLite 3.53.1. The source
-update in #732 builds the same Python series with SQLite 3.54.1; it is not a
-stable-release announcement. Its test candidate requires real Unraid acceptance
-and separate explicit stable approval. Keep the stable and planned inventories
-separate until the tested artifact is actually promoted.
+Published stable **2026.11.26.1157** contains the custom CPython 3.13.18
+runtime with SQLite 3.54.1. The source update in #756 selects unmodified supplier
+Python **3.14.10+20261201**, retaining SQLite 3.54.1 and updating OpenSSL to
+3.5.10. This is not a stable-release announcement. See the
+[Python 3.14 review](python-3.14-review.md) for supplier identities, native
+advisories, the #733 regression and acceptance evidence. Test publication and
+real Unraid acceptance precede a separate, explicitly authorized stable release.
 
 The Borg Backup UI maintainer owns Python/native-library updates, triage and
 compatibility testing. The daily monitor does not update hosts or authorize
@@ -23,9 +24,12 @@ is merged before its stable release, both builds remain monitored; duplicate
 findings are grouped. Older releases without private Python do not create a
 fictitious shipped-runtime baseline. The initial supplier is
 [Astral python-build-standalone](https://docs.astral.sh/python-build-standalone/),
-CPython 3.13.18, ordinary GIL, x86_64-unknown-linux-gnu (not v2/v3).
-The 3.13 series is deliberately bounded; new stable series require compatibility
-review. External Python 3.10 through 3.13 must pass the same import/operation probe.
+CPython 3.14.10, ordinary GIL, x86_64-unknown-linux-gnu (not v2/v3).
+The accepted series are deliberately bounded; Python 3.15 remains deferred in
+#705. External Python 3.10 through 3.14 must pass the same import/operation probe.
+The bundled runtime is preferred by default (#767). External providers require
+explicit opt-in and are not upgraded by the private bundle; the #733 fix is
+only verified for the bundled runtime.
 Compatibility with an old external version is not an upstream support guarantee.
 
 For unmodified upstream builds, the full provenance archive, supplier-stripped
@@ -83,7 +87,12 @@ service is stopped.
 
 ## Source-built SQLite remediation (#732)
 
-The planned runtime uses supplier source commit
+This section describes the historical custom build shipped in stable
+2026.11.26.1157. #756 retires it as the active source in favor of a pinned
+upstream package. The old input, recipe and validation remain for historical
+provenance/reproduction; they are not an automatic runtime fallback.
+
+That runtime uses supplier source commit
 `9244801782b78e4c4afc5c82a4524aa2101d3298` (20261110), with SQLite **3.54.1**.
 `runtime/python/source-build.lock.json` pins the source archive, SQLite archive
 and amalgamation hash, original/patched dependency inventory, the SQLite test
@@ -128,7 +137,7 @@ modified supplier dependency inventory and a source-build receipt. Its SHA256,
 recipe and receipt hashes are committed. Rebuilding is input-pinned; byte-for-byte
 compiler reproducibility is not claimed. This receipt is not CI authorization.
 
-Normal GitHub CI and the existing protected testing pipeline consume this pinned
+Before #756, GitHub CI and the protected testing pipeline consumed this pinned
 input without compiling CPython in a credential-bearing publishing job. The
 builder checks recipe/archive/receipt/inventory/native-version agreement. The
 pipeline still runs the complete application checks and private-runtime checks.
@@ -174,12 +183,37 @@ no runtime downloads on Unraid.
 
 ## Selection and isolation
 
-The Bash launcher works without Python and serializes staging with flock. It
-probes an absolute external python3 path with a timeout and `-E -s -S`, then uses
-the bundled fallback when absent/incompatible. A running service pins helpers to
-its selected path; a subsequently installed provider is reconsidered only after
-service stop/restart. Removal of the active external binary produces an error
-for new helpers rather than silently switching them; restart selects fallback.
+The Bash launcher works without Python and serializes staging with flock.
+It selects the checksum-verified bundled runtime by default, even when a
+compatible `python3` is present on PATH (#767 / BBUI-DEP-002). It never executes
+an external candidate in default mode; a missing, corrupt or unexecutable
+bundle produces a repair error rather than silently selecting a host provider.
+First use requires extraction space/RAM in the private executable tree.
+
+An operator can explicitly set `BBUI_PYTHON_PROVIDER=external` for one invocation
+or service start. `bundled` is the default when the variable is absent; any
+other value, including an empty value, is rejected for a stopped service.
+External mode resolves the absolute PATH `python3` target and requires the same
+time-bounded, isolated `-E -s -S` compatibility probe. A missing/incompatible
+requested external interpreter fails with guidance to remove the override.
+For example, after stopping active jobs, an administrator can opt in for a
+service restart:
+
+```bash
+BBUI_PYTHON_PROVIDER=external /etc/rc.d/rc.borg_backup_ui restart
+```
+
+This is an advanced, per-start environment override, not a persisted UI setting.
+A later ordinary UI restart or reboot selects the bundle again. No configuration
+file or system Python is rewritten. External providers remain the operator's
+responsibility, including their Python/native security updates and #733.
+
+A running service pins helpers to its selected path and source; environment
+changes or installed providers do not switch it. This also preserves a service
+already running externally across the code upgrade. On the next ordinary stop
+and start, the bundled default applies. Removal of an active external binary
+produces an error for helpers rather than silently switching them; restart
+without the override selects the private runtime.
 
 Backup/scheduler, restore, resource workers, recovery and notifications use the
 parent's absolute interpreter with host startup customizations and sites disabled.
@@ -354,10 +388,16 @@ passed here. Future 7.x versions require new validation.
 
 - Fresh install without Python: offline boot, API/UI, admin recovery, notification,
   manual and scheduled backup, browse/restore and restore test.
-- Suitable external Python: repeat those operations; verify external diagnostics.
-- Missing, old, incomplete or unusable external Python: verify private fallback.
-- Install a compatible provider while running: no switch; restart then selects
-  external. Remove external between starts and reboot: private recovery.
+- Suitable external Python on PATH: verify bundled selection without executing
+  the external candidate. Repeat with explicit external opt-in and verify
+  external diagnostics. Without opt-in, missing/old/unusable external Python
+  must not change bundled selection.
+- Missing/corrupt bundle with external Python available: default selection must
+  fail without external fallback. Invalid preferences and unusable explicitly
+  requested external Python must also fail with actionable diagnostics.
+- Install a compatible provider or change preference while running: no switch.
+  Restart without the override and reboot: bundled selection. An active
+  pre-upgrade external selection remains pinned until restart.
 - Missing/removed active interpreter: visible error; controlled restart recovers.
 - Upgrade: configs, jobs, reports, secrets and repositories preserved; active
   workers not switched to another tree. Other plugins' Python remains intact.
@@ -367,7 +407,7 @@ passed here. Future 7.x versions require new validation.
 - Native plugin manager rejects 6.12.4 and 8.0 (including prerelease), accepts
   6.12.5 and the tested 7.x versions. CA metadata alone is not installer proof.
 
-## Security review and testing authorization (2026-11-06)
+## Historical security review and testing authorization (2026-11-06)
 
 See the [per-CVE audit for #705-#718](python-runtime-security-audit.md), including
 actual published-package evidence, native build options, supplier availability,

@@ -1,6 +1,7 @@
 {
-  "archive": "bbui-cpython-3.13.18-sqlite-3.54.1-r1.tar.xz",
-  "build": "20261110",
+  "archive": "cpython-3.14.10+20261201-x86_64-unknown-linux-gnu-pgo+lto-full.tar.zst",
+  "build": "20261201",
+  "build_options": "pgo+lto",
   "components": {
     "bzip2": {
       "source": "https://astral-sh.github.io/mirror/files/bzip2-1.0.8.tar.gz",
@@ -9,12 +10,12 @@
     },
     "cpython": {
       "source": "https://www.python.org/",
-      "version": "3.13.18"
+      "version": "3.14.10"
     },
     "expat": {
-      "source": "https://github.com/libexpat/libexpat/releases/download/R_2_10_0/expat-2.10.0.tar.xz",
-      "source_sha256": "c624ba2998fc65df1163a49641ff3f9ab73138b11641d92c86bee0fb01b1bc7f",
-      "version": "2.10.0"
+      "source": "https://github.com/libexpat/libexpat/releases/download/R_2_11_0/expat-2.11.0.tar.xz",
+      "source_sha256": "61e7614b602201c28a189dafee78f5bceaee192bbde46a930752ff09cf5542fa",
+      "version": "2.11.0"
     },
     "libedit": {
       "source": "https://thrysoee.dk/editline/libedit-20260512-3.1.tar.gz",
@@ -22,9 +23,9 @@
       "version": "20260512-3.1"
     },
     "libffi": {
-      "source": "https://github.com/libffi/libffi/releases/download/v3.8.0/libffi-3.8.0.tar.gz",
-      "source_sha256": "7da3e2d9a171eb0a038f592ecad3ff2bb2550f3496d87b3b29ad0cf4430c0db4",
-      "version": "3.8.0"
+      "source": "https://github.com/libffi/libffi/releases/download/v3.8.2/libffi-3.8.2.tar.gz",
+      "source_sha256": "a699fda2b090c4b46cb79cf60c4dacfce480eb05742c0de66acf3af174a47f92",
+      "version": "3.8.2"
     },
     "mpdecimal": {
       "source": "https://astral-sh.github.io/mirror/files/mpdecimal-4.0.0.tar.gz",
@@ -37,9 +38,9 @@
       "version": "6.5"
     },
     "openssl-3.5": {
-      "source": "https://github.com/openssl/openssl/releases/download/openssl-3.5.9/openssl-3.5.9.tar.gz",
-      "source_sha256": "603f5602e2eef00d77fbd429d34dcd5822bb301757a1bc9cdb24c670f1eb859a",
-      "version": "3.5.9"
+      "source": "https://github.com/openssl/openssl/releases/download/openssl-3.5.10/openssl-3.5.10.tar.gz",
+      "source_sha256": "809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03",
+      "version": "3.5.10"
     },
     "sqlite": {
       "source": "https://www.sqlite.org/2026/sqlite-autoconf-3540100.tar.gz",
@@ -60,29 +61,28 @@
       "source": "https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.gz",
       "source_sha256": "02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584",
       "version": "1.4"
+    },
+    "zstd": {
+      "source": "https://github.com/meta/zstd/releases/download/v1.6.0/zstd-1.6.0.tar.gz",
+      "source_sha256": "2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8",
+      "version": "1.6.0"
     }
   },
-  "custom_build": {
-    "artifact": "inputs/bbui-cpython-3.13.18-sqlite-3.54.1-r1.tar.xz",
-    "id": "bbui-cpython-3.13.18-sqlite-3.54.1-r1",
-    "receipt_sha256": "63919c7b44b053405cd99c4f09179331d1f14cc0c3ace0ed4ded33ec1d54d086",
-    "recipe_sha256": "de5d36f039b8a5dd8468d3c54265159e92f0c309adae196f1a42e80a47324c98"
-  },
-  "downloads_sha256": "fa07b959e5ffc049936724b64ee0617227e1be89b9ed91349e4c7366bbee73a4",
+  "downloads_sha256": "6adca32f25bdab014b821141fc60dc398ea522e64b98e6daaf157dfcf59445c3",
   "excluded_extensions": [
     "_dbm",
     "_tkinter"
   ],
   "glibc_minimum": "2.17",
-  "install_archive": "bbui-cpython-3.13.18-sqlite-3.54.1-r1.tar.xz",
-  "install_sha256": "6c0403566fd6beda472d3496d6e534733821f3462dae9f259e042f56f031624e",
-  "metadata_sha256": "eba945b3e43289ab797fefc14778eaf824d34d29db5ec18b96d1a60a3e660478",
+  "install_archive": "cpython-3.14.10+20261201-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+  "install_sha256": "5fb0ad8fb10728de5e0edc7d70b816263cbeed6760cea9d0bcd9846fd2039589",
+  "metadata_sha256": "41a252f6b1aa1399768a31575aa42f6fe3190acaddc72eb1baf067fa01f30737",
   "minimum_component_versions": {
     "sqlite": "3.54.1"
   },
   "native_facts": {
-    "openssl": "OpenSSL 3.5.9 29 Sep 2026",
-    "python": "3.13.18",
+    "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+    "python": "3.14.10",
     "sqlite": "3.54.1",
     "sqlite_cli": false,
     "sqlite_compile_options": [
@@ -135,12 +135,14 @@
       "THREADSAFE=1"
     ],
     "sqlite_session_symbol": false,
-    "sqlite_source_id": "2026-10-16 14:45:20 555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6ca76"
+    "sqlite_source_id": "2026-10-16 14:45:20 555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6ca76",
+    "zstd": "1.6.0"
   },
   "schema": 2,
-  "sha256": "6c0403566fd6beda472d3496d6e534733821f3462dae9f259e042f56f031624e",
+  "sha256": "a302dcf98d9950dafdc2e724040f683957d776666d0a915e510b49d3809c607e",
   "supplier": "astral-sh/python-build-standalone",
+  "supplier_commit": "f629dd15aab2fc16cfaf0ac089b620702e08d379",
   "supplier_license_sha256": "1f256ecad192880510e84ad60474eab7589218784b9a50bc7ceee34c2b91f1d5",
   "target": "x86_64-unknown-linux-gnu",
-  "version": "3.13.18"
+  "version": "3.14.10"
 }

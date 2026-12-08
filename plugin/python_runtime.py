@@ -28,7 +28,7 @@ LIBRARIES = {
     'db': 'bdb', 'mpdec': 'mpdecimal', 'crypto': 'openssl-3.5', 'ssl': 'openssl-3.5',
     'lzma': 'xz', 'sqlite3': 'sqlite', 'X11': 'libX11', 'Xau': 'libXau',
     'tclstub': 'tcl', 'tkstub': 'tk', 'xcb': 'libxcb', 'z': 'zlib',
-    'uuid': 'uuid', 'expat': 'expat', 'edit': 'libedit',
+    'uuid': 'uuid', 'expat': 'expat', 'edit': 'libedit', 'zstd': 'zstd',
 }
 
 
@@ -103,6 +103,10 @@ def inventory(metadata: dict, downloads: dict, lock: dict) -> dict:
     if (metadata['python_version'] != lock['version'] or metadata['target_triple'] != lock['target']
             or f"glibc-max-symbol-version:{lock['glibc_minimum']}" not in metadata['crt_features']):
         raise ValueError('Python distribution metadata does not match the lock')
+    if lock.get('build_options') and (
+            metadata.get('build_options') != lock['build_options']
+            or str(metadata.get('python_config_vars', {}).get('Py_GIL_DISABLED')) != '0'):
+        raise ValueError('Python build options or GIL configuration differs from the lock')
     names = set()
     sections = [metadata['build_info']['core']]
     sections += [entry for name, variants in metadata['build_info']['extensions'].items()
@@ -125,7 +129,8 @@ def native_facts(interpreter: Path, lock: dict) -> dict:
     """Execute the isolated supplier binary and verify native versions against pins.
 
     Return SQLite options/source identity, session-symbol and shell presence,
-    plus OpenSSL identity. Mismatch or a failed probe aborts the build. No SQL
+    plus OpenSSL and, when present, Zstandard identity. Exercise Zstandard's
+    round trip. Mismatch or a failed probe aborts the build. No SQL
     from files or user input is executed; evidence is not a CVE-free guarantee.
     """
     code = '''import ctypes,json,sqlite3,ssl,sys
@@ -135,6 +140,11 @@ with sqlite3.connect(':memory:') as db:
              'sqlite_source_id': db.execute('select sqlite_source_id()').fetchone()[0],
              'sqlite_compile_options': sorted(row[0] for row in db.execute('pragma compile_options')),
              'sqlite_session_symbol': hasattr(ctypes.CDLL(None), 'sqlite3changeset_apply')}
+if sys.version_info >= (3, 14):
+    from compression import zstd
+    facts['zstd'] = zstd.zstd_version
+    if zstd.decompress(zstd.compress(b'BBUI runtime probe')) != b'BBUI runtime probe':
+        raise RuntimeError('Zstandard round trip failed')
 print(json.dumps(facts))
 '''
     facts = json.loads(subprocess.check_output([str(interpreter.resolve()), '-I', '-S', '-c', code],
@@ -143,6 +153,8 @@ print(json.dumps(facts))
             or facts['sqlite'] != lock['components']['sqlite']['version']
             or facts['openssl'].split()[:2] != ['OpenSSL', lock['components']['openssl-3.5']['version']]):
         raise ValueError('Executed native library versions differ from locked provenance')
+    if 'zstd' in lock['components'] and facts.get('zstd') != lock['components']['zstd']['version']:
+        raise ValueError('Executed native Zstandard version differs from locked provenance')
     facts['sqlite_cli'] = any(interpreter.parent.glob('sqlite*'))
     return facts
 

@@ -13,7 +13,7 @@ def probe(root: Path) -> dict:
     cannot satisfy imports. The private vendor tree is the only dependency path.
     No network, configuration changes or notification delivery occur.
     """
-    if not (3, 10) <= sys.version_info[:2] < (3, 14):
+    if not (3, 10) <= sys.version_info[:2] < (3, 15):
         raise RuntimeError('Unsupported Python series')
     for name in ('ssl', 'hashlib', 'sqlite3', 'bz2', 'lzma', 'zlib', 'ctypes', 'fcntl',
                  'socket', 'threading', 'multiprocessing', 'xml.etree.ElementTree',

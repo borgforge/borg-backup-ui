@@ -14,12 +14,106 @@ import python_runtime
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def bounded_test_process() -> None:
+    """Set test-only limits in a forked child before exec initializes Python.
+
+    CPython caches native stack boundaries during startup. Lowering the limit
+    afterwards invalidates those boundaries and can itself cause a crash.
+    Called only by this single-threaded POSIX test driver via preexec_fn;
+    the parent and production runtime limits are never modified.
+    """
+    import resource
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    resource.setrlimit(resource.RLIMIT_STACK, (8 * 1024 * 1024, 8 * 1024 * 1024))
+
+
+def check_recursive_pickle(interpreter: Path) -> None:
+    """Require RecursionError for #733 in twelve isolated, bounded subprocesses.
+
+    Test protocols 0-5 at recursion limits 100 and 1000 with an 8 MiB stack and
+    core dumps disabled. Only test children change resource limits. A crash,
+    timeout, other exception or successful serialization fails the check.
+    """
+    code = '''import functools, pickle, sys
+sys.setrecursionlimit(int(sys.argv[2]))
+def capture(*args, **kwargs):
+    return args, kwargs
+f = functools.partial(capture)
+f.__setstate__((f, (), {}, {}))
+try:
+    pickle.dumps(f, int(sys.argv[1]))
+except RecursionError:
+    print('RecursionError')
+finally:
+    f.__setstate__((capture, (), {}, {}))
+'''
+    for limit in (100, 1000):
+        for protocol in range(6):
+            result = subprocess.run([str(interpreter.resolve()), '-E', '-s', '-S', '-B',
+                                     '-c', code, str(protocol), str(limit)],
+                                    capture_output=True, text=True, timeout=30,
+                                    preexec_fn=bounded_test_process)
+            if result.returncode or result.stdout.strip() != 'RecursionError':
+                raise RuntimeError(f'Recursive pickle regression: protocol={protocol}, '
+                                   f'recursion_limit={limit}, exit={result.returncode}')
+    print('Recursive pickle: 12/12 cases raised RecursionError at 8 MiB.', flush=True)
+
+
+def check_stdlib(interpreter: Path, cache: Path, work: Path, meta: dict) -> None:
+    """Run unfiltered supplier functools/pickle/SQLite tests on the shipped binary.
+
+    Extract the test package and its pure-Python dbm dependency from the already
+    hash-verified full supplier archive; link them into the scratch install.
+    Keep test imports, temporary files and subprocesses below work;
+    tests run at 8 MiB with core dumps disabled. Nothing is added to the bundle.
+    A failed suite, missing test files or decompression error aborts validation.
+    """
+    import tarfile
+    test_root = work / 'stdlib-tests'
+    test_root.mkdir(exist_ok=True)
+    major_minor = '.'.join(meta['version'].split('.')[:2])
+    prefixes = [f'python/install/lib/python{major_minor}/{name}' for name in ('test', 'dbm')]
+    process = subprocess.Popen(['zstd', '-d', '-c', str(cache / meta['archive'])], stdout=subprocess.PIPE)
+    try:
+        with tarfile.open(fileobj=process.stdout, mode='r|') as archive:
+            for member in archive:
+                if any(member.name == prefix or member.name.startswith(prefix + '/') for prefix in prefixes):
+                    archive.extract(member, test_root, filter='data')
+    finally:
+        process.stdout.close()
+        if process.wait():
+            raise RuntimeError('Supplier test archive decompression failed')
+    library = test_root / f'python/install/lib/python{major_minor}'
+    if not (library / 'test/test_functools.py').is_file():
+        raise RuntimeError('Supplier stdlib test files are missing')
+    scratch = work / 'stdlib-tmp'
+    scratch.mkdir(exist_ok=True)
+    code = f'''import runpy, sys
+sys.path.insert(0, {str(library)!r})
+runpy.run_module('test', run_name='__main__')
+'''
+    links = []
+    try:
+        for name in ('test', 'dbm'):
+            link = interpreter.parent.parent / f'lib/python{major_minor}/{name}'
+            link.symlink_to(library / name, target_is_directory=True)
+            links.append(link)
+        subprocess.run([str(interpreter.resolve()), '-E', '-s', '-S', '-B', '-c', code,
+                        '--tempdir', str(scratch), '-j1', 'test_functools', 'test_pickle', 'test_sqlite3'],
+                       cwd=work, env={**os.environ, 'TMPDIR': str(scratch)}, check=True, timeout=600,
+                       preexec_fn=bounded_test_process)
+    finally:
+        for link in links:
+            link.unlink()
+
+
 def check(work: Path, tests: bool = False) -> None:
     """Build a non-publishing bundle and run isolated probes/provider contracts.
 
     All scratch data lives below work. Host sitecustomize and PYTHONPATH poison
     must not execute, and both runtimes must import the actual shipped vendor.
-    Also validate every shipped ELF's advertised glibc ceiling with readelf.
+    Also validate every shipped ELF's advertised glibc ceiling with readelf,
+    the recursive-pickle regression and unfiltered supplier stdlib suites.
     """
     work = work.resolve()
     app = work / 'app'
@@ -34,6 +128,8 @@ def check(work: Path, tests: bool = False) -> None:
                     '--only-binary=:all:', '--require-hashes', '--target', str(vendor),
                     '-r', str(ROOT / 'plugin/apprise-requirements.lock')], check=True)
     private = work / 'cache/unpacked/python/install' / meta['executable']
+    check_recursive_pickle(private)
+    check_stdlib(private, work / 'cache', work, meta)
     poison = work / 'poison'
     poison.mkdir(exist_ok=True)
     marker = work / 'poison-executed'
@@ -49,16 +145,26 @@ def check(work: Path, tests: bool = False) -> None:
         assert json.loads(result)['ok']
         assert not marker.exists()
         subprocess.run([*command, str(ROOT / 'plugin/check_apprise_runtime.py'), str(vendor)], env=env, check=True)
-    # Test real offline extraction too, forcing an incompatible external candidate.
+    # Default selection must not execute a PATH provider, even before staging.
     commands = work / 'commands'
     commands.mkdir(exist_ok=True)
-    (commands / 'python3').write_text('#!/bin/sh\nexit 1\n')
+    external_marker = work / 'unexpected-external-execution'
+    (commands / 'python3').write_text(f'#!/bin/sh\ntouch "{external_marker}"\nexit 1\n')
     (commands / 'python3').chmod(0o755)
     launch_env = {**env, 'PATH': str(commands) + ':' + os.environ['PATH'],
+                  'BBUI_PYTHON_PROVIDER': 'bundled',
                   'BBUI_RUNTIME_STATE': str(work / 'ram'), 'BBUI_RUNTIME_ROOT': str(work / 'executable-ram/python'), 'BBUI_SERVICE_PIDFILE': str(work / 'service.pid')}
     status = json.loads(subprocess.check_output(['bash', str(runtime / 'launch.sh'), '--status'], env=launch_env, text=True))
     assert status['source'] == 'bundled' and status['version'] == meta['version']
+    assert not external_marker.exists()
     assert Path(status['path']).is_relative_to(work / 'executable-ram/python')
+    check_recursive_pickle(Path(status['path']))
+    # Explicit operator opt-in keeps the external provider contract available.
+    external_env = {**launch_env, 'PATH': os.environ['PATH'], 'BBUI_PYTHON_PROVIDER': 'external'}
+    external_status = json.loads(subprocess.check_output(
+        ['bash', str(runtime / 'launch.sh'), '--status'], env=external_env, text=True))
+    assert external_status['source'] == 'external'
+    assert Path(external_status['path']).resolve() == Path(sys.executable).resolve()
     import re
     ceiling = tuple(map(int, meta['glibc_minimum'].split('.')))
     install = private.parent.parent
