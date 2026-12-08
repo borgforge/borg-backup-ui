@@ -16,7 +16,7 @@ def test_apprise_lock_is_hash_pinned() -> None:
     lock = ROOT / "plugin" / "apprise-requirements.lock"
     text = lock.read_text(encoding="utf-8")
 
-    assert "apprise==2.2.0" in text
+    assert "apprise==2.4.0" in text
     assert "--hash=sha256:" in text
     for package in ("requests==", "PyYAML==", "certifi=="):
         assert package in text

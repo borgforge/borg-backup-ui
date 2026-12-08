@@ -1,6 +1,6 @@
 {
-  "version": "2.2.0",
-  "provider_count": 170,
+  "version": "2.4.0",
+  "provider_count": 193,
   "providers": [
     {
       "service_name": "46elks",
@@ -29,6 +29,12 @@
       ]
     },
     {
+      "service_name": "anypush",
+      "schemas": [
+        "anypush"
+      ]
+    },
+    {
       "service_name": "Apprise API",
       "schemas": [
         "apprise",
@@ -42,6 +48,12 @@
       ]
     },
     {
+      "service_name": "AWS End User Messaging Social (WhatsApp)",
+      "schemas": [
+        "awswhatsapp"
+      ]
+    },
+    {
       "service_name": "AWS Simple Email Service (SES)",
       "schemas": [
         "ses"
@@ -51,6 +63,18 @@
       "service_name": "AWS Simple Notification Service (SNS)",
       "schemas": [
         "sns"
+      ]
+    },
+    {
+      "service_name": "Azure Communication Services",
+      "schemas": [
+        "acs"
+      ]
+    },
+    {
+      "service_name": "Bale",
+      "schemas": [
+        "bale"
       ]
     },
     {
@@ -92,6 +116,18 @@
       ]
     },
     {
+      "service_name": "CallMeBot",
+      "schemas": [
+        "callmebot"
+      ]
+    },
+    {
+      "service_name": "CallMeMCP",
+      "schemas": [
+        "callmemcp"
+      ]
+    },
+    {
       "service_name": "Chanify",
       "schemas": [
         "chanify"
@@ -120,6 +156,13 @@
       "service_name": "CM.com",
       "schemas": [
         "cm"
+      ]
+    },
+    {
+      "service_name": "CUPS Printer",
+      "schemas": [
+        "cups",
+        "cupss"
       ]
     },
     {
@@ -340,6 +383,19 @@
       ]
     },
     {
+      "service_name": "Instagram",
+      "schemas": [
+        "instagram"
+      ]
+    },
+    {
+      "service_name": "IPP Printer",
+      "schemas": [
+        "ipp",
+        "ipps"
+      ]
+    },
+    {
       "service_name": "IRC",
       "schemas": [
         "irc",
@@ -487,6 +543,12 @@
       ]
     },
     {
+      "service_name": "MAX",
+      "schemas": [
+        "max"
+      ]
+    },
+    {
       "service_name": "MessageBird",
       "schemas": [
         "msgbird"
@@ -527,6 +589,12 @@
       ]
     },
     {
+      "service_name": "NextMsg",
+      "schemas": [
+        "nextmsg"
+      ]
+    },
+    {
       "service_name": "Nostr",
       "schemas": [
         "nostr"
@@ -550,6 +618,18 @@
       "schemas": [
         "notifico",
         "notificos"
+      ]
+    },
+    {
+      "service_name": "Notifly",
+      "schemas": [
+        "notifly"
+      ]
+    },
+    {
+      "service_name": "Notify!",
+      "schemas": [
+        "notifyapp"
       ]
     },
     {
@@ -595,6 +675,19 @@
       "service_name": "Opsgenie",
       "schemas": [
         "opsgenie"
+      ]
+    },
+    {
+      "service_name": "OpsiMate",
+      "schemas": [
+        "opsimate",
+        "opsimates"
+      ]
+    },
+    {
+      "service_name": "Opush",
+      "schemas": [
+        "opush"
       ]
     },
     {
@@ -743,12 +836,6 @@
       ]
     },
     {
-      "service_name": "Revolt",
-      "schemas": [
-        "revolt"
-      ]
-    },
-    {
       "service_name": "RingCentral",
       "schemas": [
         "ringc"
@@ -868,9 +955,16 @@
       ]
     },
     {
-      "service_name": "Soci\u00e9t\u00e9 Fran\u00e7aise du Radiot\u00e9l\u00e9phone",
+      "service_name": "Société Française du Radiotéléphone",
       "schemas": [
         "sfr"
+      ]
+    },
+    {
+      "service_name": "Sparetext",
+      "schemas": [
+        "sparetext",
+        "sparetexts"
       ]
     },
     {
@@ -911,6 +1005,15 @@
       ]
     },
     {
+      "service_name": "Stoat",
+      "schemas": [
+        "revolt",
+        "revolts",
+        "stoat",
+        "stoats"
+      ]
+    },
+    {
       "service_name": "Streamlabs",
       "schemas": [
         "strmlabs"
@@ -930,6 +1033,12 @@
       ]
     },
     {
+      "service_name": "Taskade",
+      "schemas": [
+        "taskade"
+      ]
+    },
+    {
       "service_name": "Techulus Push",
       "schemas": [
         "push"
@@ -938,6 +1047,7 @@
     {
       "service_name": "Telegram",
       "schemas": [
+        "telegram",
         "tgram"
       ]
     },
@@ -951,6 +1061,19 @@
       "service_name": "Telnyx",
       "schemas": [
         "telnyx"
+      ]
+    },
+    {
+      "service_name": "Teltonika",
+      "schemas": [
+        "teltonika",
+        "teltonikas"
+      ]
+    },
+    {
+      "service_name": "textbee",
+      "schemas": [
+        "textbee"
       ]
     },
     {
@@ -993,6 +1116,19 @@
       ]
     },
     {
+      "service_name": "Vikunja",
+      "schemas": [
+        "vikunja",
+        "vikunjas"
+      ]
+    },
+    {
+      "service_name": "VK (Vkontakte)",
+      "schemas": [
+        "vk"
+      ]
+    },
+    {
       "service_name": "VoIPms",
       "schemas": [
         "voipms"
@@ -1003,6 +1139,13 @@
       "schemas": [
         "nexmo",
         "vonage"
+      ]
+    },
+    {
+      "service_name": "WAHA",
+      "schemas": [
+        "waha",
+        "wahas"
       ]
     },
     {
@@ -1027,6 +1170,12 @@
       "service_name": "WhatsApp",
       "schemas": [
         "whatsapp"
+      ]
+    },
+    {
+      "service_name": "WirePusher",
+      "schemas": [
+        "wirepusher"
       ]
     },
     {

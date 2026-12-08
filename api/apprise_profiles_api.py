@@ -17,10 +17,6 @@ if str(_RUNTIME_LIB) not in sys.path:
 
 from apprise_adapter import (  # type: ignore  # noqa: E402
     AppriseAdapterError,
-    RETIRED_CHIME_CODE,
-    RETIRED_NOTIFICATIONAPI_CODE,
-    retired_chime_url,
-    retired_notificationapi_url,
     send_test_notification,
     supported_providers,
     validate_url,
@@ -229,15 +225,19 @@ def _sanitize_profile(row: dict[str, Any], config: dict[str, Any]) -> dict[str, 
 
 
 def _public_profile(row: dict[str, Any], config: dict[str, Any]) -> dict[str, Any]:
-    """Return secret-free metadata and retirement/access warnings without writes."""
+    """Return metadata with a safe compatibility warning, including disabled rows.
+
+    Validate the saved secret against the bundled runtime without delivery or
+    writes. Missing/unreadable secrets and unavailable runtimes remain visible
+    per profile; no URL or provider exception is included in the response.
+    """
     clean = _sanitize_profile(row, config)
     clean["url_set"] = profile_secret_path(config, clean["id"]).is_file()
     try:
         secret = _read_secret(config, clean["id"])
-        if retired_notificationapi_url(secret):
-            clean["warning_code"] = RETIRED_NOTIFICATIONAPI_CODE
-        elif retired_chime_url(secret):
-            clean["warning_code"] = RETIRED_CHIME_CODE
+        validation = validate_profile_url(secret)
+        if not validation["success"]:
+            clean["warning_code"] = validation["message_code"]
     except InventoryAccessError:
         # A single unreadable secret must not hide the remaining profiles.
         clean["warning_code"] = "apprise_secret_unreadable"
@@ -269,6 +269,12 @@ def _read_secret(config: dict[str, Any], profile_id: str) -> str:
 
 
 def list_profiles(config: dict[str, Any]) -> dict[str, Any]:
+    """List all saved profiles with non-mutating URL compatibility warnings.
+
+    Reads the configured inventory and secrets without sending notifications.
+    Corrupt/unreadable inventories raise inventory errors; individual secret or
+    runtime problems are returned as safe warning codes on the affected rows.
+    """
     try:
         with inventory_lock(_config_dir(config)):
             payload = _read_store(config)

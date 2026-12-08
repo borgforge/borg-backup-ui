@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline contract checks for the exact vendor tree to be packaged (#269/#672/#721).
+"""Offline contract checks for the exact vendor tree to be packaged (#764/#749).
 
 Run with python3 -S so host site-packages cannot supply missing dependencies.
 All transport calls are mocked; no notification leaves the build machine.
@@ -53,6 +53,19 @@ def check_ntfy(adapter, requests, vendor: Path, response) -> None:
             "ntfys://user:fake-password@example.test/topic", title="Title", body="Body", vendor_dir=vendor,
         ).ok
         assert transport.call_args.kwargs["auth"] == ("user", "fake-password")
+
+    # 2.4 fixes credentials in explicit cloud mode as well as private-host mode.
+    for credentials in (token, "user:fake-password"):
+        with patch.object(requests.sessions.Session, "request", return_value=response) as transport:
+            assert adapter.send_notification(
+                f"ntfys://{credentials}@ntfy.sh/topic?mode=cloud", title="Title", body="Body", vendor_dir=vendor,
+            ).ok
+        sent = transport.call_args.kwargs
+        assert sent["url"] == "https://ntfy.sh" and transport.call_count == 1
+        if credentials == token:
+            assert sent["headers"]["Authorization"] == f"Bearer {token}"
+        else:
+            assert sent["auth"] == ("user", "fake-password")
 
     for status in (401, 403, 429, 500):
         rejected = SimpleNamespace(status_code=status, content=b"{}", text="{}", headers={}, json=lambda: {})
@@ -160,12 +173,72 @@ def check_yaml_hardening(adapter, vendor: Path) -> None:
         with patch.object(ConfigBase.logger, "error"):
             assert ConfigBase.config_parse_yaml(content) == ([], [])
 
+    # GHSA-rmjg-h4cf-m74j: untrusted YAML must not change host-owned settings.
+    from apprise import AppriseAsset
+    asset = AppriseAsset()
+    before = (asset.image_path_mask, asset.secure_logging)
+    untrusted = ('version: 1\nasset:\n  image_path_mask: /nonexistent/synthetic-secret\n'
+                 '  secure_logging: false\nurls: ["json://example.test/notify"]\n')
+    with patch.object(ConfigBase.logger, "warning"):
+        services, configs = ConfigBase.config_parse_yaml(untrusted, asset=asset)
+    assert len(services) == 1 and not configs
+    assert (asset.image_path_mask, asset.secure_logging) == before
+
     with patch.object(ConfigBase, "config_parse_yaml", side_effect=AssertionError("Unexpected YAML parsing")) as parse:
         assert adapter.validate_url("json://example.test/notify", vendor_dir=vendor).ok
         assert not adapter.validate_url("file:///nonexistent-apprise-config.yml", vendor_dir=vendor).ok
         # Apprise may recognize embedded notification URLs, but never reads YAML here.
         adapter.validate_url(cycle, vendor_dir=vendor)
         parse.assert_not_called()
+
+
+def check_webhook_compatibility(adapter, requests, vendor: Path, response) -> None:
+    """Check rejected native URLs and explicit canonical corrections offline.
+
+    The caller blocks sockets. Mocked transports verify destination, credentials,
+    version, recipient and payload semantics; no generic conversion is inferred.
+    """
+    for url in ("https://example.test/proxy/notify/testtoken",
+                "http://example.test:8080/proxy/hooks/testtoken",
+                "https://unknown.example.test/ambiguous-webhook"):
+        with patch.object(requests.sessions.Session, "request") as transport:
+            result = adapter.send_notification(url, title="Title", body="Body", vendor_dir=vendor)
+        assert not result.ok and result.message_code == "apprise_native_url_rejected"
+        assert "testtoken" not in result.message and "example.test" not in result.message
+        transport.assert_not_called()
+    for scheme in ("mqtt", "xmpp"):
+        result = adapter.validate_url(f"{scheme}://example.test/topic", vendor_dir=vendor)
+        assert not result.ok and result.message_code == "apprise_provider_unavailable"
+
+    for secure in (False, True):
+        suffix, protocol, port = ("s", "https", 8443) if secure else ("", "http", 8080)
+        url = (f"apprise{suffix}://user:fake%3Apass@example.test:{port}/proxy/testtoken"
+               "?version=1&tags=backup&verify=yes")
+        with patch.object(requests.sessions.Session, "request", return_value=response) as transport:
+            assert adapter.send_notification(url, title="Title", body="Body", vendor_dir=vendor).ok
+        assert transport.call_count == 1
+        sent = transport.call_args.kwargs
+        assert sent["url"] == f"{protocol}://example.test:{port}/proxy/notify/testtoken"
+        assert sent["auth"] == ("user", "fake:pass") and sent["verify"] is True
+        assert sent["data"]["title"] == "Title" and sent["data"]["body"] == "Body"
+        assert sent["data"]["tag"] == ["backup"]
+
+        url = f"mmost{suffix}://example.test:{port}/proxy/testtoken?channel=backup"
+        with patch.object(requests.sessions.Session, "request", return_value=response) as transport:
+            assert adapter.send_notification(url, title="Title", body="Body", vendor_dir=vendor).ok
+        assert transport.call_count == 1
+        sent = transport.call_args.kwargs
+        assert sent["url"] == f"{protocol}://example.test:{port}/proxy/hooks/testtoken"
+        payload = json.loads(sent["data"])
+        assert payload["channel"] == "backup" and "Body" in payload["text"]
+
+    # Official native webhooks continue to validate; do not reject all HTTPS.
+    assert adapter.validate_url(
+        "https://discord.com/api/webhooks/123456789012345678/" + "a" * 68,
+        vendor_dir=vendor,
+    ).ok
+    # The display-name change preserves existing canonical Revolt URLs.
+    assert adapter.validate_url("revolt://" + "a" * 26 + "/" + "b" * 64, vendor_dir=vendor).ok
 
 
 def check(vendor: Path) -> None:
@@ -179,8 +252,8 @@ def check(vendor: Path) -> None:
     assert Path(module.__file__).resolve().is_relative_to(vendor)
     expected = json.loads((ROOT / "plugin" / "apprise-providers.json").read_text())
     actual = adapter.supported_providers(vendor_dir=vendor)
-    assert actual["version"] == expected["version"] == "2.2.0"
-    assert actual["provider_count"] == expected["provider_count"] == 170
+    assert actual["version"] == expected["version"] == "2.4.0"
+    assert actual["provider_count"] == expected["provider_count"] == 193
     inventory = {row["service_name"]: sorted(row["schemas"]) for row in actual["providers"]}
     assert inventory == {row["service_name"]: row["schemas"] for row in expected["providers"]}
     for row in actual["providers"]:
@@ -203,6 +276,7 @@ def check(vendor: Path) -> None:
     # Block accidental transport additions which the mocks below do not cover.
     with patch("socket.socket.connect", side_effect=AssertionError("Unexpected network access")):
         check_yaml_hardening(adapter, vendor)
+        check_webhook_compatibility(adapter, requests, vendor, response)
         # The upstream Burst SMS display-name change must not invalidate URLs.
         for scheme in ("burstsms", "kudosity"):
             assert adapter.validate_url(
@@ -264,7 +338,8 @@ def check(vendor: Path) -> None:
 
     print(f"Apprise {actual['version']}: {actual['provider_count']} providers; vendor imports, metadata, "
           "ntfy token/basic auth, HTTP/SMTP delivery/rejection, OAuth/TLS, result cleanup, "
-          "main/worker deadlines, YAML alias limits and legacy Burst SMS URLs passed (offline).")
+          "main/worker deadlines, YAML alias/asset protections, webhook corrections, "
+          "optional-provider diagnostics and legacy URLs passed (offline).")
 
 
 if __name__ == "__main__":

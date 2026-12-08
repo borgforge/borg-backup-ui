@@ -345,7 +345,11 @@
       "config_restore_test_level": "RESTORE_TEST_LEVEL muss 1, 2 oder 3 sein.",
       "config_non_negative_integer": "{key} muss eine nicht-negative Ganzzahl sein.",
       "retention_keep_all": "Prune ist für diesen Job ausgeschaltet. Zuerst die Aufbewahrungsregel im Job ändern.",
-      "job_exclusions_invalid": "Ausschlüsse ungültig: Marker nur als Dateinamen; Datei als UTF-8 ohne BOM, maximal 64 KiB und 4 KiB pro Zeile. Bei einer beschädigten Kopie die Datei erneut hochladen."
+      "job_exclusions_invalid": "Ausschlüsse ungültig: Marker nur als Dateinamen; Datei als UTF-8 ohne BOM, maximal 64 KiB und 4 KiB pro Zeile. Bei einer beschädigten Kopie die Datei erneut hochladen.",
+      "apprise_url_missing": "Es ist keine Benachrichtigungs-URL gespeichert. Gib eine Anbieter-URL ein und teste den Versand.",
+      "apprise_native_url_rejected": "Diese HTTP(S)-Webhook-URL wird von Apprise 2.4 nicht akzeptiert. Wähle den Anbieter und gib dessen kanonische Apprise-URL ein (zum Beispiel apprises:// für Apprise API oder mmosts:// für Mattermost). Erhalte HTTP/HTTPS, Host, Port, Proxy-Pfad, Anmeldung, Empfänger und Optionen; Apprise API benötigt gegebenenfalls version=1. Ersetze nicht nur das URL-Schema. Prüfe die URL, teste den Versand und speichere die Korrektur ausdrücklich. Gespeicherte Einstellungen und Secrets bleiben unverändert.",
+      "apprise_provider_unavailable": "Dieser Anbieter ist in der gebündelten Laufzeit nicht verfügbar. Möglicherweise fehlen optionale Abhängigkeiten oder Plattformunterstützung. Wähle einen unterstützten Anbieter und teste den Versand. Die gespeicherte URL bleibt unverändert.",
+      "apprise_url_validation_failed": "Die gespeicherte URL konnte nicht geprüft werden. Prüfe die Anbietereinstellungen und validiere erneut; die URL wurde nicht verändert."
     }
   },
   "storage": {
@@ -3967,7 +3971,6 @@
     "waitingCountMany": "{count} warten",
     "unknownCountOne": "{count} Status unbekannt",
     "unknownCountMany": "{count} Status unbekannt",
-
     "activeCount": "{count} aktive Läufe",
     "title": "Server-Auslastung",
     "live": "Live · alle {seconds} s",

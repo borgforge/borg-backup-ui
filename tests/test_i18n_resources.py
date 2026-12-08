@@ -236,8 +236,8 @@ def test_user_manuals_cover_current_stable_safety_and_runtime_guidance():
         "backup.start.priority=1",
         "Borg Server",
         "borg serve",
-        "Apprise `2.2.0`",
-        "170",
+        "Apprise `2.4.0`",
+        "193",
     )
     for manual in (manual_de, manual_en):
         for term in required_shared:

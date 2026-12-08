@@ -1096,7 +1096,9 @@ Borg Backup UI manages notification channels under **Settings > Notifications**.
 - email/SMTP
 - Apprise notification profiles
 
-Apprise profiles can be created, edited, duplicated, enabled/disabled, tested, and removed. The plugin bundles Apprise `2.2.0` with 170 available providers. Provider URL forms come from Apprise metadata; saved URLs remain write-only secrets. The [provider inventory](../apprise-providers.md) lists the complete set available in this package. Optional providers requiring additional packages, such as MQTT and XMPP, remain outside the existing package scope.
+Apprise profiles can be created, edited, duplicated, enabled/disabled, tested, and removed. The plugin bundles Apprise `2.4.0` with 193 available providers. Provider URL forms come from Apprise metadata; saved URLs remain write-only secrets. The [provider inventory](../apprise-providers.md) lists the complete set available in this package. Optional providers requiring additional packages, such as MQTT and XMPP, remain outside the existing package scope.
+
+**Upgrading from Apprise 2.2 to 2.4:** Review [webhook compatibility](../apprise-providers.md#upgrade-from-22--upgrade-von-22) before updating. Native HTTP(S) URLs for self-hosted Apprise API and Mattermost are no longer recognized since 2.3. After updating, the profile list also checks disabled profiles without delivery or secret changes. Explicitly correct affected URLs using the canonical provider scheme, verify destinations and options, validate and test delivery before saving. Unavailable optional providers have a separate warning. Profiles, references, events and queue data are preserved.
 
 **Apprise 2 upgrade:** Existing profiles and secrets are preserved. Amazon Chime (`chime://`) is no longer supported; affected profiles show a warning and need reconfiguration for another provider. URL options are validated more strictly. The [provider inventory](../apprise-providers.md) documents further changes, including replaced PGP email options. With an explicit ntfy host, `ntfy://` still uses HTTP and `ntfys://` uses HTTPS. For token-authenticated ntfy.sh use `ntfys://{token}@ntfy.sh/{topic}`.
 

@@ -320,3 +320,83 @@ def test_unreadable_secret_does_not_hide_other_profiles(tmp_path, monkeypatch):
     assert len(profiles) == 2
     assert profiles[0]["warning_code"] == "apprise_secret_unreadable"
     assert "warning_code" not in profiles[1]
+
+
+def test_compatibility_warnings_check_all_profiles_without_writes_or_delivery(tmp_path, monkeypatch):
+    from apprise_adapter import AppriseDeliveryResult
+
+    _ok_validation(monkeypatch)
+    config = _cfg(tmp_path)
+    urls = {
+        'native-active': 'https://example.test/notify/fake-secret',
+        'native-disabled': 'https://example.test/hooks/fake-secret',
+        'optional': 'mqtt://example.test/topic',
+        'valid': 'jsons://example.test/notify',
+    }
+    for pid, url in urls.items():
+        apprise_profiles_api.create_profile(config, {
+            'id': pid, 'name': pid, 'apprise_url': url,
+            'enabled': pid != 'native-disabled', 'default': pid == 'native-active',
+            'selected_events': ['backup_failed'], 'timeout_seconds': 23,
+            'retry_policy': {'attempts': 2, 'backoff_seconds': 7},
+        })
+    paths = [apprise_profiles_api.profile_store_path(config)] + [
+        apprise_profiles_api.profile_secret_path(config, pid) for pid in urls]
+    before = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in paths}
+    checked = []
+
+    def validate(url):
+        checked.append(url)
+        code = ('apprise_native_url_rejected' if url.startswith('https:') else
+                'apprise_provider_unavailable' if url.startswith('mqtt:') else '')
+        return AppriseDeliveryResult(not code, 'safe', code)
+
+    monkeypatch.setattr(apprise_profiles_api, 'validate_url', validate)
+    monkeypatch.setattr(apprise_profiles_api, 'send_test_notification',
+                        lambda *_a, **_kw: pytest.fail('Compatibility inspection sent a notification'))
+    for _ in range(2):
+        rows = apprise_profiles_api.list_profiles(config)['profiles']
+        assert rows[0]['warning_code'] == rows[1]['warning_code'] == 'apprise_native_url_rejected'
+        assert rows[1]['enabled'] is False
+        assert rows[2]['warning_code'] == 'apprise_provider_unavailable'
+        assert 'warning_code' not in rows[3]
+        assert all(row['timeout_seconds'] == 23 and row['retry_policy']['attempts'] == 2 for row in rows)
+        assert rows[0]['default'] is True
+        assert 'fake-secret' not in json.dumps(rows)
+    assert checked == list(urls.values()) * 2
+    assert before == {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in paths}
+
+    # Metadata-only edits retain an incompatible URL and its warning.
+    edited = apprise_profiles_api.update_profile(config, 'native-active', {'name': 'Renamed'})['profile']
+    assert edited['warning_code'] == 'apprise_native_url_rejected'
+    secret = apprise_profiles_api.profile_secret_path(config, 'native-active')
+    assert (secret.read_bytes(), secret.stat().st_mtime_ns) == before[secret]
+    with pytest.raises(ValueError):
+        apprise_profiles_api.update_profile(config, 'native-active', {'apprise_url': urls['native-active']})
+    assert (secret.read_bytes(), secret.stat().st_mtime_ns) == before[secret]
+    corrected = 'apprises://example.test/fake-secret?version=1'
+    result = apprise_profiles_api.update_profile(config, 'native-active', {'apprise_url': corrected})
+    assert 'warning_code' not in result['profile']
+    assert secret.read_text().strip() == corrected
+    assert result['profile']['id'] == 'native-active' and result['profile']['default'] is True
+
+
+def test_missing_secret_and_runtime_failure_remain_visible_without_leaks(tmp_path, monkeypatch):
+    from apprise_adapter import AppriseDeliveryResult
+
+    _ok_validation(monkeypatch)
+    config = _cfg(tmp_path)
+    for pid in ('missing', 'unavailable'):
+        apprise_profiles_api.create_profile(config, {'id': pid, 'apprise_url': 'jsons://example.test/secret'})
+    apprise_profiles_api.profile_secret_path(config, 'missing').unlink()
+
+    def validate(url):
+        if not url:
+            return AppriseDeliveryResult(False, 'Missing', 'apprise_url_missing')
+        raise apprise_profiles_api.AppriseAdapterError('Runtime unavailable')
+
+    monkeypatch.setattr(apprise_profiles_api, 'validate_url', validate)
+    rows = apprise_profiles_api.list_profiles(config)['profiles']
+    assert rows[0]['warning_code'] == 'apprise_url_missing' and not rows[0]['url_set']
+    assert rows[1]['warning_code'] == 'apprise_runtime_unavailable'
+    assert 'example.test' not in json.dumps(rows)

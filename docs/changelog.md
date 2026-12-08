@@ -9,7 +9,11 @@ up to and including 2026.06.15.1213 are the archived release notes from the plug
 
 ## Unreleased
 
-No unreleased entries.
+### Apprise 2.4 and saved-profile compatibility (#764, #749)
+
+- Update the hash-pinned base bundle from 2.2.0 to 2.4.0, retaining the transitive dependency pins and Python runtime. Refresh the 193-provider inventory and licenses.
+- Check every saved notification URL, including disabled profiles, without sending or rewriting data. Show secret-free warnings for rejected native webhooks, unavailable providers, missing secrets and runtime failures. Keep older saved URL templates selectable during explicit correction.
+- Extend offline runtime checks for YAML host-setting protections, canonical webhook destinations/authentication/options and preserved legacy schemes. Document user-confirmed correction and real delivery acceptance before stable promotion.
 
 ## 2026.11.03.1237
 
