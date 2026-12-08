@@ -136,7 +136,8 @@ def test_mounted_accessible_usb_passes_without_creating_probe_files(job, tmp_pat
     assert job.notifications == []
 
 
-def test_real_runner_returns_usb_failure_and_releases_resources(job, tmp_path, monkeypatch):
+@pytest.mark.parametrize("create_rc", [None, -15, -9])
+def test_real_runner_stops_on_mount_or_create_failure(job, tmp_path, monkeypatch, create_rc):
     import job_control
     import lifecycle_log
     import wizard_runner
@@ -160,7 +161,8 @@ def test_real_runner_returns_usb_failure_and_releases_resources(job, tmp_path, m
          '_resolved_storage': {'mount_path': str(mount)},
          'docker_control': {'mode': 'all'}, 'vm_control': {'mode': 'all'}}))
     monkeypatch.setattr(BackupJobConfig, 'from_config', lambda _: job.config)
-    monkeypatch.setattr(BackupJob, '_send_notification_event', lambda *_args: None)
+    notifications = []
+    monkeypatch.setattr(BackupJob, '_send_notification_event', lambda self, event, *args: notifications.append(event))
     monkeypatch.setattr(BackupJob, '_refresh_unraid_dashboard_widget_cache', lambda *_args: None)
     monkeypatch.setattr(BackupJob, 'stop_docker', lambda *_args, **_kwargs: actions.append('stop Docker'))
     monkeypatch.setattr(BackupJob, 'shutdown_vms', lambda *_args, **_kwargs: actions.append('stop VMs'))
@@ -170,14 +172,25 @@ def test_real_runner_returns_usb_failure_and_releases_resources(job, tmp_path, m
     for name, value in {'BORG_UI_JOB_KEY': job.config.job_id, 'BORG_UI_BORG_SCRIPTS_DIR': str(ROOT / 'runtime/scripts'),
                         'BORG_SCRIPT_DIR': str(tmp_path), 'BORG_UI_RUN_ID': '20260910T150001Z-usbtest'}.items():
         monkeypatch.setenv(name, value)
-    original_stat = Path.stat
-    def failed(path, *args, **kwargs):
-        if path == mount: raise OSError(errno.EIO, 'Input/output error', str(mount))
-        return original_stat(path, *args, **kwargs)
-    monkeypatch.setattr(Path, 'stat', failed)
+    if create_rc is None:
+        original_stat = Path.stat
+        def failed(path, *args, **kwargs):
+            if path == mount: raise OSError(errno.EIO, 'Input/output error', str(mount))
+            return original_stat(path, *args, **kwargs)
+        monkeypatch.setattr(Path, 'stat', failed)
+    else:
+        monkeypatch.setattr(BackupJob, '_get_repository_size', lambda *_: 0)
+        monkeypatch.setattr(BackupJob, 'check_usb_mount', lambda *_: None)
+        monkeypatch.setattr(BackupJob, 'check_prerequisites', lambda *_: None)
+        monkeypatch.setattr(BorgRunner, 'create', lambda *args, **kw: actions.append('create') or create_rc)
     _reject_borg(monkeypatch)
     assert wizard_runner.main() == 2
-    assert actions == [] and resources == ['released']
+    assert actions == ([] if create_rc is None else ['stop Docker', 'stop VMs', 'create'])
+    assert resources == ['released']
     assert not job.config.lock_file.exists()
     assert phases[-1][0] == 'failed' and phases[-1][1]['exit_code'] == 2
-    assert _status(job)['failure_code'] == USB_MOUNT_ACCESS_FAILED
+    if create_rc is None:
+        assert _status(job)['failure_code'] == USB_MOUNT_ACCESS_FAILED
+    else:
+        assert _status(job)['status'] == 'error'
+        assert 'backup_failed' in notifications
