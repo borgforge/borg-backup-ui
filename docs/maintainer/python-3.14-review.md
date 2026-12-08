@@ -97,6 +97,14 @@ and core dumps disabled. It requires RecursionError, rejecting signals, other
 exceptions, timeouts and successful serialization. All twelve cases passed
 locally on the selected binary. Production stack limits are unchanged.
 
+The limits must be set in the test child **before exec**, not inside an already
+initialized Python. The first PR CI run caught this test-driver error: starting
+Python at 64 MiB and then reducing it to 8 MiB can invalidate CPython's cached
+stack bounds and crash. Local reproduction confirmed that distinction: 8 MiB
+from process startup and unchanged 64 MiB both raised RecursionError, whereas
+lowering the limit after startup segfaulted. The corrected driver establishes
+8 MiB before Python starts; it does not raise a limit to make the test pass.
+
 The same checker runs the unfiltered supplier `test_functools`, `test_pickle`
 and `test_sqlite3` suites at 8 MiB on the curated binary. The full archive's
 test package and pure-Python dbm test dependency are temporarily linked into

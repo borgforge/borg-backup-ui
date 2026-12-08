@@ -14,6 +14,19 @@ import python_runtime
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def bounded_test_process() -> None:
+    """Set test-only limits in a forked child before exec initializes Python.
+
+    CPython caches native stack boundaries during startup. Lowering the limit
+    afterwards invalidates those boundaries and can itself cause a crash.
+    Called only by this single-threaded POSIX test driver via preexec_fn;
+    the parent and production runtime limits are never modified.
+    """
+    import resource
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    resource.setrlimit(resource.RLIMIT_STACK, (8 * 1024 * 1024, 8 * 1024 * 1024))
+
+
 def check_recursive_pickle(interpreter: Path) -> None:
     """Require RecursionError for #733 in twelve isolated, bounded subprocesses.
 
@@ -21,10 +34,7 @@ def check_recursive_pickle(interpreter: Path) -> None:
     core dumps disabled. Only test children change resource limits. A crash,
     timeout, other exception or successful serialization fails the check.
     """
-    code = '''import resource, sys
-resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-resource.setrlimit(resource.RLIMIT_STACK, (8 * 1024 * 1024, 8 * 1024 * 1024))
-import functools, pickle
+    code = '''import functools, pickle, sys
 sys.setrecursionlimit(int(sys.argv[2]))
 def capture(*args, **kwargs):
     return args, kwargs
@@ -41,7 +51,8 @@ finally:
         for protocol in range(6):
             result = subprocess.run([str(interpreter.resolve()), '-E', '-s', '-S', '-B',
                                      '-c', code, str(protocol), str(limit)],
-                                    capture_output=True, text=True, timeout=30)
+                                    capture_output=True, text=True, timeout=30,
+                                    preexec_fn=bounded_test_process)
             if result.returncode or result.stdout.strip() != 'RecursionError':
                 raise RuntimeError(f'Recursive pickle regression: protocol={protocol}, '
                                    f'recursion_limit={limit}, exit={result.returncode}')
@@ -77,9 +88,7 @@ def check_stdlib(interpreter: Path, cache: Path, work: Path, meta: dict) -> None
         raise RuntimeError('Supplier stdlib test files are missing')
     scratch = work / 'stdlib-tmp'
     scratch.mkdir(exist_ok=True)
-    code = f'''import resource, runpy, sys
-resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-resource.setrlimit(resource.RLIMIT_STACK, (8 * 1024 * 1024, 8 * 1024 * 1024))
+    code = f'''import runpy, sys
 sys.path.insert(0, {str(library)!r})
 runpy.run_module('test', run_name='__main__')
 '''
@@ -91,7 +100,8 @@ runpy.run_module('test', run_name='__main__')
             links.append(link)
         subprocess.run([str(interpreter.resolve()), '-E', '-s', '-S', '-B', '-c', code,
                         '--tempdir', str(scratch), '-j1', 'test_functools', 'test_pickle', 'test_sqlite3'],
-                       cwd=work, env={**os.environ, 'TMPDIR': str(scratch)}, check=True, timeout=600)
+                       cwd=work, env={**os.environ, 'TMPDIR': str(scratch)}, check=True, timeout=600,
+                       preexec_fn=bounded_test_process)
     finally:
         for link in links:
             link.unlink()

@@ -71,3 +71,14 @@ def test_pickle_check_propagates_timeout(monkeypatch):
     monkeypatch.setattr(checks.subprocess, 'run', timeout)
     with pytest.raises(subprocess.TimeoutExpired):
         checks.check_recursive_pickle(Path(sys.executable))
+
+
+def test_resource_limits_apply_before_interpreter_start_without_changing_parent():
+    import resource
+    before = resource.getrlimit(resource.RLIMIT_STACK), resource.getrlimit(resource.RLIMIT_CORE)
+    code = ('import json,resource; print(json.dumps([resource.getrlimit(resource.RLIMIT_STACK),'
+            'resource.getrlimit(resource.RLIMIT_CORE)]))')
+    result = subprocess.check_output([sys.executable, '-I', '-S', '-c', code], text=True,
+                                     preexec_fn=checks.bounded_test_process)
+    assert json.loads(result) == [[8 * 1024 * 1024] * 2, [0, 0]]
+    assert (resource.getrlimit(resource.RLIMIT_STACK), resource.getrlimit(resource.RLIMIT_CORE)) == before
