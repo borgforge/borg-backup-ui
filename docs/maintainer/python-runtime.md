@@ -2,12 +2,13 @@
 
 ## Release status and ownership
 
-Published stable **2026.11.11.1135** contains the private CPython 3.13.18
-runtime based on supplier build 20261026, including SQLite 3.53.1. The source
-update in #732 builds the same Python series with SQLite 3.54.1; it is not a
-stable-release announcement. Its test candidate requires real Unraid acceptance
-and separate explicit stable approval. Keep the stable and planned inventories
-separate until the tested artifact is actually promoted.
+Published stable **2026.11.26.1157** contains the custom CPython 3.13.18
+runtime with SQLite 3.54.1. The source update in #756 selects unmodified supplier
+Python **3.14.10+20261201**, retaining SQLite 3.54.1 and updating OpenSSL to
+3.5.10. This is not a stable-release announcement. See the
+[Python 3.14 review](python-3.14-review.md) for supplier identities, native
+advisories, the #733 regression and acceptance evidence. Test publication and
+real Unraid acceptance precede a separate, explicitly authorized stable release.
 
 The Borg Backup UI maintainer owns Python/native-library updates, triage and
 compatibility testing. The daily monitor does not update hosts or authorize
@@ -23,9 +24,11 @@ is merged before its stable release, both builds remain monitored; duplicate
 findings are grouped. Older releases without private Python do not create a
 fictitious shipped-runtime baseline. The initial supplier is
 [Astral python-build-standalone](https://docs.astral.sh/python-build-standalone/),
-CPython 3.13.18, ordinary GIL, x86_64-unknown-linux-gnu (not v2/v3).
-The 3.13 series is deliberately bounded; new stable series require compatibility
-review. External Python 3.10 through 3.13 must pass the same import/operation probe.
+CPython 3.14.10, ordinary GIL, x86_64-unknown-linux-gnu (not v2/v3).
+The accepted series are deliberately bounded; Python 3.15 remains deferred in
+#705. External Python 3.10 through 3.14 must pass the same import/operation probe.
+External providers remain preferred and are not upgraded by the private bundle;
+the #733 fix is only verified for the bundled runtime.
 Compatibility with an old external version is not an upstream support guarantee.
 
 For unmodified upstream builds, the full provenance archive, supplier-stripped
@@ -83,7 +86,12 @@ service is stopped.
 
 ## Source-built SQLite remediation (#732)
 
-The planned runtime uses supplier source commit
+This section describes the historical custom build shipped in stable
+2026.11.26.1157. #756 retires it as the active source in favor of a pinned
+upstream package. The old input, recipe and validation remain for historical
+provenance/reproduction; they are not an automatic runtime fallback.
+
+That runtime uses supplier source commit
 `9244801782b78e4c4afc5c82a4524aa2101d3298` (20261110), with SQLite **3.54.1**.
 `runtime/python/source-build.lock.json` pins the source archive, SQLite archive
 and amalgamation hash, original/patched dependency inventory, the SQLite test
@@ -128,7 +136,7 @@ modified supplier dependency inventory and a source-build receipt. Its SHA256,
 recipe and receipt hashes are committed. Rebuilding is input-pinned; byte-for-byte
 compiler reproducibility is not claimed. This receipt is not CI authorization.
 
-Normal GitHub CI and the existing protected testing pipeline consume this pinned
+Before #756, GitHub CI and the protected testing pipeline consumed this pinned
 input without compiling CPython in a credential-bearing publishing job. The
 builder checks recipe/archive/receipt/inventory/native-version agreement. The
 pipeline still runs the complete application checks and private-runtime checks.
@@ -367,7 +375,7 @@ passed here. Future 7.x versions require new validation.
 - Native plugin manager rejects 6.12.4 and 8.0 (including prerelease), accepts
   6.12.5 and the tested 7.x versions. CA metadata alone is not installer proof.
 
-## Security review and testing authorization (2026-11-06)
+## Historical security review and testing authorization (2026-11-06)
 
 See the [per-CVE audit for #705-#718](python-runtime-security-audit.md), including
 actual published-package evidence, native build options, supplier availability,

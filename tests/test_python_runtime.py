@@ -315,12 +315,13 @@ def test_control_page_renders_runtime_failure_without_claiming_account_loss(tmp_
         assert 'disabled' not in restart
 
 
-@pytest.mark.parametrize('damage', [None, 'python', 'sqlite', 'openssl'])
+@pytest.mark.parametrize('damage', [None, 'python', 'sqlite', 'openssl', 'zstd'])
 def test_executed_native_versions_must_match_inventory(tmp_path, monkeypatch, damage):
     lock = json.loads((ROOT / 'runtime/python/runtime.lock.json').read_text())
     facts = {'python': lock['version'], 'sqlite': lock['components']['sqlite']['version'],
              'openssl': 'OpenSSL ' + lock['components']['openssl-3.5']['version'] + ' date',
-             'sqlite_compile_options': ['ENABLE_FTS5'], 'sqlite_session_symbol': False}
+             'sqlite_compile_options': ['ENABLE_FTS5'], 'sqlite_session_symbol': False,
+             'zstd': lock['components']['zstd']['version']}
     if damage:
         facts[damage] = '0.0.0'
     calls = []

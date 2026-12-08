@@ -36,7 +36,7 @@ library, but requires an installed Python 3 runtime on Unraid.
 ## Runtime Requirement
 
 - Unraid 6.12.5 through 7.x; Unraid 8 remains outside this plugin line.
-- Builds containing #548 use compatible external Python 3.10-3.13 or a bundled,
+- Builds containing #548 use compatible external Python 3.10-3.14 or a bundled,
   isolated fallback. No extra Python download or pip installation at boot.
 - The first stable release with this feature is pending Unraid validation and
   release approval. Earlier stable versions still require Python 3 for Unraid.

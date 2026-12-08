@@ -39,6 +39,7 @@ PRODUCTS = {
     'expat': 'libexpat:expat', 'libffi': 'libffi_project:libffi', 'libedit': 'libedit_project:libedit',
     'ncurses': 'gnu:ncurses', 'bdb': 'oracle:berkeley_db', 'mpdecimal': None,
     'sqlite': 'sqlite:sqlite', 'xz': 'tukaani:xz', 'zlib': 'zlib:zlib',
+    'zstd': 'facebook:zstandard',
     'uuid': None, 'tcl': 'tcl:tcl', 'tk': 'tcl:tk',
     'libX11': 'x.org:libx11', 'libXau': 'x.org:libxau', 'libxcb': 'x.org:libxcb',
 }

@@ -145,7 +145,7 @@ Under **Settings > About > Third-party**, the bundled Python version and active 
 
 During installation and service startup, the plugin reports whether the private Python runtime is extracted or reused and displays the selected interpreter. The executable private runtime resides in its own directory under `/usr/local/lib/borg-backup-ui`; Unraid's `/run` is unsuitable because it is mounted with `noexec`.
 
-A compatible external Python 3.10-3.13 is used when available; otherwise the private runtime starts without another download. Installing another Python provider does not switch a running service. Restart Borg Backup UI to reconsider the selection. The selected source, version and path are visible under **Settings > System Health & Migration**. Remove Python 3 for Unraid only after checking whether other plugins need it. Future 7.x versions still require compatibility testing.
+Updating the bundled Python runtime to 3.14 does not change system Python, existing jobs, profiles or credentials. External Python providers are not upgraded; their runtime fixes remain the provider's responsibility. A compatible external Python 3.10-3.14 is used when available; otherwise the private runtime starts without another download. Installing another Python provider does not switch a running service. Restart Borg Backup UI to reconsider the selection. The selected source, version and path are visible under **Settings > System Health & Migration**. Remove Python 3 for Unraid only after checking whether other plugins need it. Future 7.x versions still require compatibility testing.
 
 1. Open **Apps** in Unraid.
 2. For older stable versions, install **Python 3 for Unraid** first; the upcoming version includes its own runtime.
