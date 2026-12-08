@@ -35,16 +35,17 @@ def test_downloads_only_the_literal_file_or_directory(tmp_path, monkeypatch):
     folder.mkdir()
     (folder / "report[1]").write_bytes(b"selected")
     (tmp_path / "unrelated").write_bytes(b"other")
+    (tmp_path / "-notes").write_bytes(b"selected")
     subprocess.run(["borg", "init", "--encryption=none", repo], check=True)
     archive = repo + "::sample"
-    subprocess.run(["borg", "create", archive, "folder", "unrelated"], cwd=tmp_path, check=True)
+    subprocess.run(["borg", "create", "--", archive, "folder", "unrelated", "-notes"], cwd=tmp_path, check=True)
     handler = BackupUIHandler.__new__(BackupUIHandler)
     handler.config = {}
     handler._refreshed_session_cookie = None
     handler.send_response = lambda status: None
     handler.send_header = lambda *args: None
     handler.end_headers = lambda: None
-    for path in ["folder/report[1]", "folder"]:
+    for path in ["folder/report[1]", "-notes", "folder"]:
         handler.wfile = io.BytesIO()
         handler._stream_restore_download(archive, path, os.environ.copy(), False)
         if path == "folder":

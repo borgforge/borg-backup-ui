@@ -2612,7 +2612,6 @@ class BackupUIHandler(BaseHTTPRequestHandler):
             return
         confirm_large = str((qs.get("confirm_large") or ["0"])[0]).strip().lower() in {"1", "true", "yes"}
 
-        lock_set = None
         try:
             from restore_api import RestoreRepositoryBusy, acquire_restore_repository_lock, get_repo_info, _repository_borg_env
             info = get_repo_info(self.config, job_key)
@@ -2630,7 +2629,11 @@ class BackupUIHandler(BaseHTTPRequestHandler):
             return
 
         try:
-            env = _repository_borg_env(self.config, info)
+            try:
+                env = _repository_borg_env(self.config, info)
+            except Exception as exc:
+                self.send_error(500, str(exc))
+                return
             self._stream_restore_download(f"{info['repo']}::{archive}", source_path, env, confirm_large)
         finally:
             lock_set.release()
@@ -2704,13 +2707,13 @@ class BackupUIHandler(BaseHTTPRequestHandler):
 
         watchdog_thread = threading.Thread(target=watchdog, name="restore-download-watchdog", daemon=True)
         watchdog_thread.start()
-        self.send_response(200)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{quote(dl_name, safe='')}")
-        self.send_header("Cache-Control", "no-cache")
-        self._send_refreshed_session_header()
-        self.end_headers()
         try:
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{quote(dl_name, safe='')}")
+            self.send_header("Cache-Control", "no-cache")
+            self._send_refreshed_session_header()
+            self.end_headers()
             while True:
                 chunk = proc.stdout.read(65536)
                 if not chunk:
