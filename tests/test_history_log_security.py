@@ -45,7 +45,7 @@ def logs(tmp_path, monkeypatch):
     conf.write_text(f'GLOBAL_LOG_DIR="{current}"\n', encoding="utf-8")
     now = time.time()
     write_sessions_store(config, {"sessions": [
-        {"sid": f"test-{role}", "username": role, "role": role, "mode": "users",
+        {"sid": f"test-{role}", "username": role, "role": role, "mode": "users", "session_version": None,
          "created_at": now, "last_seen_at": now, "expires_at": now + 3600}
         for role in ("viewer", "admin")
     ]})

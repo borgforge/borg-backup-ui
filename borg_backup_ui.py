@@ -547,50 +547,85 @@ class BackupUIHandler(BaseHTTPRequestHandler):
             for sid in list(cls._UI_SESSIONS.keys()):
                 meta = cls._UI_SESSIONS.get(sid, {})
                 exp = float(meta.get("expires_at", 0) or 0)
-                if exp <= now:
+                if exp <= now or "session_version" not in meta:
                     cls._UI_SESSIONS.pop(sid, None)
                     changed = True
         if changed:
             self._persist_sessions()
 
-    def _is_ui_session_valid(self) -> bool:
-        if self._auth_store_failure():
+    def _session_id(self) -> str:
+        """Return the browser session ID from this request, or an empty string."""
+        return str(_parse_cookie_header(self.headers.get("Cookie") or "").get("bbui_session") or "").strip()
+
+    def _session_matches_account(self, meta: dict) -> bool:
+        """Check session ownership and permissions against the current atomic user store.
+
+        Cache a successful match on this handler while the file and session identity
+        are unchanged, so streaming responses do not reread JSON on every heartbeat.
+        """
+        username = _normalize_username(meta.get("username", ""))
+        role = meta.get("role")
+        if not username or role not in self._ROLE_ORDER or "session_version" not in meta:
             return False
+        try:
+            stat = _users_file(self.config).stat()
+            key = (stat.st_dev, stat.st_ino, stat.st_ctime_ns, username, role, meta.get("session_version"))
+            if key == getattr(self, "_matched_account", None):
+                return True
+            users = _read_users_store(self.config)["users"]
+        except (OSError, _UsersStoreError):
+            return False
+        for user in users:
+            if _normalize_username(user.get("username", "")) == username:
+                if (user.get("enabled", True) and user.get("role") == role
+                        and user.get("session_version") == meta.get("session_version")):
+                    self._matched_account = key
+                    return True
+                break
+        return False
+
+    def _active_session(self, *, refresh: bool = False) -> dict | None:
+        """Return a snapshot of a valid account session. Optionally renew its idle timeout."""
+        sid = self._session_id()
+        if not sid:
+            return None
+        cls = type(self)
+        with cls._UI_SESSIONS_LOCK:
+            self._load_sessions()
+            meta = cls._UI_SESSIONS.get(sid)
+            if not meta:
+                return None
+            now = time.time()
+            created = float(meta.get("created_at", 0) or 0)
+            if (float(meta.get("expires_at", 0) or 0) <= now
+                    or (created and now - created >= self._session_absolute_timeout_seconds())
+                    or not self._session_matches_account(meta)):
+                del cls._UI_SESSIONS[sid]
+                self._persist_sessions()
+                return None
+            if refresh:
+                idle = self._session_idle_timeout_seconds()
+                meta.update(last_seen_at=now, expires_at=now + idle)
+                self._refreshed_session_cookie = self._session_cookie_header(sid, idle)
+            return dict(meta)
+
+    def _revoke_account_sessions(self, username: str, *, keep_sid: str = "", version: str = "") -> None:
+        """Remove an account's persisted and live sessions, optionally rebinding its current session."""
+        cls = type(self)
+        with cls._UI_SESSIONS_LOCK:
+            self._load_sessions()
+            for sid, meta in list(cls._UI_SESSIONS.items()):
+                if _normalize_username(meta.get("username", "")) == username:
+                    if sid == keep_sid:
+                        meta["session_version"] = version
+                    else:
+                        del cls._UI_SESSIONS[sid]
+            self._persist_sessions()
+
+    def _is_ui_session_valid(self) -> bool:
         if not self._ui_auth_enabled():
             return True
-        self._prune_sessions()
-        cookies = _parse_cookie_header(self.headers.get("Cookie") or "")
-        sid = str(cookies.get("bbui_session") or "").strip()
-        if not sid:
-            return False
-        cls = type(self)
-        now = time.time()
-        with cls._UI_SESSIONS_LOCK:
-            meta = cls._UI_SESSIONS.get(sid)
-        if not isinstance(meta, dict):
-            with cls._UI_SESSIONS_LOCK:
-                cls._UI_SESSIONS.pop(sid, None)
-            self._persist_sessions()
-            return False
-        exp = float(meta.get("expires_at", 0) or 0)
-        created_at = float(meta.get("created_at", 0) or 0)
-        if exp <= now:
-            with cls._UI_SESSIONS_LOCK:
-                cls._UI_SESSIONS.pop(sid, None)
-            self._persist_sessions()
-            return False
-        if created_at > 0 and (now - created_at) > self._session_absolute_timeout_seconds():
-            with cls._UI_SESSIONS_LOCK:
-                cls._UI_SESSIONS.pop(sid, None)
-            self._persist_sessions()
-            return False
-        meta["last_seen_at"] = now
-        idle_sec = self._session_idle_timeout_seconds()
-        meta["expires_at"] = now + idle_sec
-        with cls._UI_SESSIONS_LOCK:
-            cls._UI_SESSIONS[sid] = meta
-        self._refreshed_session_cookie = self._session_cookie_header(sid, idle_sec)
-        return True
+        return self._active_session(refresh=True) is not None
 
     def _require_ui_session(self) -> bool:
         if self._is_ui_session_valid():
@@ -622,8 +657,10 @@ class BackupUIHandler(BaseHTTPRequestHandler):
         return None
 
     def _is_api_authorized(self) -> bool:
-        # Browser UI calls: valid UI session is sufficient.
+        # Bind long-lived responses to the credential accepted for this request.
+        self._stream_session_id = ""
         if self._ui_auth_enabled() and self._is_ui_session_valid():
+            self._stream_session_id = self._session_id()
             return True
         expected = self._get_api_token()
         if not expected:
@@ -682,35 +719,19 @@ class BackupUIHandler(BaseHTTPRequestHandler):
         if not self._ui_auth_enabled():
             return "admin"
 
-        # UI session role
-        self._load_sessions()
-        cookies = _parse_cookie_header(self.headers.get("Cookie") or "")
-        sid = str(cookies.get("bbui_session") or "").strip()
-        if sid:
-            cls = type(self)
-            with cls._UI_SESSIONS_LOCK:
-                meta = cls._UI_SESSIONS.get(sid)
-            if isinstance(meta, dict):
-                role = str(meta.get("role", "")).strip().lower()
-                if role in self._ROLE_ORDER:
-                    return role
+        meta = self._active_session()
+        if meta:
+            return meta["role"]
 
         # Explicit API token header/bearer keeps backward compatibility for automation
         if self._has_valid_api_token_header():
             return "admin"
-        return "viewer"
+        return ""
 
     def _get_current_session_meta(self) -> dict | None:
         if not self._ui_auth_enabled():
             return None
-        self._load_sessions()
-        cookies = _parse_cookie_header(self.headers.get("Cookie") or "")
-        sid = str(cookies.get("bbui_session") or "").strip()
-        if not sid:
-            return None
-        cls = type(self)
-        with cls._UI_SESSIONS_LOCK:
-            meta = cls._UI_SESSIONS.get(sid)
+        meta = self._active_session()
         if not isinstance(meta, dict):
             return None
         return {
@@ -1400,8 +1421,6 @@ class BackupUIHandler(BaseHTTPRequestHandler):
         username = str(body.get("username", ""))
         password = str(body.get("password", ""))
         ip = self._client_ip()
-        session_user = ""
-        session_role = ""
         if not self._ui_auth_enabled():
             return {"ok": True, "auth_enabled": False}
         now = time.time()
@@ -1411,46 +1430,47 @@ class BackupUIHandler(BaseHTTPRequestHandler):
             cls._LOGIN_FAILURES[ip] = attempts
             if len(attempts) >= 5:
                 raise RateLimitExceeded("Too many failed sign-in attempts. Try again later.")
-        user = self._verify_user_credentials(username, password)
-        if not user:
+        with cls._USERS_LOCK:
+            user = self._verify_user_credentials(username, password)
+            if not user:
+                with cls._LOGIN_FAILURES_LOCK:
+                    attempts = [t for t in cls._LOGIN_FAILURES.get(ip, []) if (now - t) < 300.0]
+                    attempts.append(now)
+                    cls._LOGIN_FAILURES[ip] = attempts
+                self._security_audit("auth_login", "failed", target=_normalize_username(username), detail="invalid_credentials")
+                raise PermissionError("Sign-in failed")
             with cls._LOGIN_FAILURES_LOCK:
-                attempts = [t for t in cls._LOGIN_FAILURES.get(ip, []) if (now - t) < 300.0]
-                attempts.append(now)
-                cls._LOGIN_FAILURES[ip] = attempts
-            self._security_audit("auth_login", "failed", target=_normalize_username(username), detail="invalid_credentials")
-            raise PermissionError("Sign-in failed")
-        with cls._LOGIN_FAILURES_LOCK:
-            cls._LOGIN_FAILURES.pop(ip, None)
-        session_user = _normalize_username(user.get("username", ""))
-        session_role = str(user.get("role", "")).strip().lower() or "admin"
-        try:
-            store = _read_users_store(self.config)
-            users = [u for u in store.get("users", []) if isinstance(u, dict)]
-            now_iso = datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
-            for u in users:
-                if _normalize_username(u.get("username", "")) == session_user:
-                    u["last_login_at"] = now_iso
-                    u["updated_at"] = now_iso
-                    break
-            store["users"] = users
-            _write_users_store(self.config, store)
-        except OSError:
-            pass
-        sid = secrets.token_urlsafe(32)
-        now = time.time()
-        idle_sec = self._session_idle_timeout_seconds()
-        self._load_sessions()
-        cls = type(self)
-        with cls._UI_SESSIONS_LOCK:
-            cls._UI_SESSIONS[sid] = {
-                "mode": "users",
-                "username": session_user,
-                "role": session_role,
-                "created_at": now,
-                "last_seen_at": now,
-                "expires_at": now + idle_sec,
-            }
-        self._persist_sessions()
+                cls._LOGIN_FAILURES.pop(ip, None)
+            session_user = _normalize_username(user.get("username", ""))
+            session_role = str(user.get("role", "")).strip().lower() or "admin"
+            try:
+                store = _read_users_store(self.config)
+                users = [u for u in store.get("users", []) if isinstance(u, dict)]
+                now_iso = datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
+                for u in users:
+                    if _normalize_username(u.get("username", "")) == session_user:
+                        u["last_login_at"] = now_iso
+                        u["updated_at"] = now_iso
+                        break
+                store["users"] = users
+                _write_users_store(self.config, store)
+            except OSError:
+                pass
+            sid = secrets.token_urlsafe(32)
+            now = time.time()
+            idle_sec = self._session_idle_timeout_seconds()
+            self._prune_sessions()
+            with cls._UI_SESSIONS_LOCK:
+                cls._UI_SESSIONS[sid] = {
+                    "mode": "users",
+                    "username": session_user,
+                    "role": session_role,
+                    "session_version": user.get("session_version"),
+                    "created_at": now,
+                    "last_seen_at": now,
+                    "expires_at": now + idle_sec,
+                }
+            self._persist_sessions()
         self._extra_response_headers.append(
             ("Set-Cookie", self._session_cookie_header(sid, idle_sec))
         )
@@ -1481,18 +1501,18 @@ class BackupUIHandler(BaseHTTPRequestHandler):
         if new_password != new_password_confirm:
             raise ValueError("The password confirmation does not match")
 
-        session = self._get_current_session_meta() or {}
-        username = _normalize_username(session.get("username", ""))
-        if not username:
-            raise PermissionError("No active user session")
-
-        user = self._verify_user_credentials(username, current_password)
-        if not user:
-            self._security_audit("auth_change_password", "failed", target=username, detail="invalid_current_password")
-            raise PermissionError("The current password is invalid")
-
         cls = type(self)
-        with cls._USERS_LOCK:
+        with cls._USERS_LOCK, cls._UI_SESSIONS_LOCK:
+            session = self._get_current_session_meta() or {}
+            username = _normalize_username(session.get("username", ""))
+            if not username:
+                raise PermissionError("No active user session")
+
+            user = self._verify_user_credentials(username, current_password)
+            if not user:
+                self._security_audit("auth_change_password", "failed", target=username, detail="invalid_current_password")
+                raise PermissionError("The current password is invalid")
+
             store = _read_users_store(self.config)
             users = [u for u in store.get("users", []) if isinstance(u, dict)]
             idx = -1
@@ -1503,10 +1523,13 @@ class BackupUIHandler(BaseHTTPRequestHandler):
             if idx < 0:
                 raise ValueError("User not found")
             now = datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
+            version = secrets.token_hex(16)
+            users[idx]["session_version"] = version
             users[idx]["password_hash"] = _hash_password(new_password)
             users[idx]["updated_at"] = now
             store["users"] = users
             _write_users_store(self.config, store)
+            self._revoke_account_sessions(username, keep_sid=self._session_id(), version=version)
         self._security_audit("auth_change_password", "ok", target=username)
         return {"ok": True, "password_changed": username}
 
@@ -1574,6 +1597,7 @@ class BackupUIHandler(BaseHTTPRequestHandler):
             store = _default_users_store()
             store["users"] = [{
                 "id": f"u_{secrets.token_hex(8)}",
+                "session_version": secrets.token_hex(16),
                 "username": username,
                 "password_hash": _hash_password(password),
                 "role": "admin",
@@ -1596,10 +1620,10 @@ class BackupUIHandler(BaseHTTPRequestHandler):
         if password != password_confirm:
             raise ValueError("The password confirmation does not match")
 
-        result = _recover_admin_access_with_token(self.config, token, password)
-        username = str(result.get("username", "")).strip()
         cls = type(self)
-        with cls._UI_SESSIONS_LOCK:
+        with cls._USERS_LOCK, cls._UI_SESSIONS_LOCK:
+            result = _recover_admin_access_with_token(self.config, token, password)
+            username = str(result.get("username", "")).strip()
             cls._UI_SESSIONS = {}
         self._extra_response_headers.append(("Set-Cookie", "bbui_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict"))
         self._extra_response_headers.append(("Set-Cookie", "bbui_api_token=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict"))
@@ -1628,6 +1652,7 @@ class BackupUIHandler(BaseHTTPRequestHandler):
             now = datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
             users.append({
                 "id": f"u_{secrets.token_hex(8)}",
+                "session_version": secrets.token_hex(16),
                 "username": username,
                 "password_hash": _hash_password(password),
                 "role": role,
@@ -1684,12 +1709,17 @@ class BackupUIHandler(BaseHTTPRequestHandler):
                     raise ValueError("The last active administrator cannot be disabled or demoted")
 
             now = datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
+            changed = current.get("role") != new_role or bool(current.get("enabled", True)) != new_enabled
+            if changed:
+                current["session_version"] = secrets.token_hex(16)
             current["role"] = new_role
             current["enabled"] = bool(new_enabled)
             current["updated_at"] = now
             users[idx] = current
             store["users"] = users
             _write_users_store(self.config, store)
+            if changed:
+                self._revoke_account_sessions(username)
         self._security_audit("auth_user_update", "ok", target=username, detail=f"role={new_role},enabled={bool(new_enabled)}")
         return {"ok": True, "updated": username}
 
@@ -1713,10 +1743,12 @@ class BackupUIHandler(BaseHTTPRequestHandler):
             if idx < 0:
                 raise ValueError("User not found")
             now = datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
+            users[idx]["session_version"] = secrets.token_hex(16)
             users[idx]["password_hash"] = _hash_password(password)
             users[idx]["updated_at"] = now
             store["users"] = users
             _write_users_store(self.config, store)
+            self._revoke_account_sessions(username)
         self._security_audit("auth_user_password_reset", "ok", target=username)
         return {"ok": True, "password_reset": username}
 
@@ -1761,19 +1793,8 @@ class BackupUIHandler(BaseHTTPRequestHandler):
             del users[idx]
             store["users"] = users
             _write_users_store(self.config, store)
+            self._revoke_account_sessions(username)
         self._security_audit("auth_user_delete", "ok", target=username)
-
-        # Sessions des gelöschten Benutzers sofort invalidieren
-        self._load_sessions()
-        cls = type(self)
-        with cls._UI_SESSIONS_LOCK:
-            stale_sids = [
-                sid for sid, meta in cls._UI_SESSIONS.items()
-                if _normalize_username(meta.get("username", "")) == username
-            ]
-            for sid in stale_sids:
-                cls._UI_SESSIONS.pop(sid, None)
-        self._persist_sessions()
         return {"ok": True, "deleted": username}
 
     def _get_system_health(self) -> dict:
@@ -2030,7 +2051,7 @@ class BackupUIHandler(BaseHTTPRequestHandler):
         """Stream passive mount observations after normal request authorization.
 
         Read only kernel mount data while connected; session revocation/expiry
-        uses the in-memory session store. Token-only connections expire after
+        checks the live session and account. Token-only connections expire after
         five minutes. Invalid paths return 400 before streaming; disconnected
         clients stop at the next heartbeat. No session lifetime is extended here.
         """
@@ -2041,7 +2062,7 @@ class BackupUIHandler(BaseHTTPRequestHandler):
         except ValueError as exc:
             self._send_api_error(400, "bad_request", str(exc), request_id=self._current_request_id)
             return
-        sid = str(_parse_cookie_header(self.headers.get("Cookie") or "").get("bbui_session") or "")
+        sid = self._stream_session_id
         token_deadline = time.monotonic() + 300
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
@@ -2055,12 +2076,7 @@ class BackupUIHandler(BaseHTTPRequestHandler):
             self.wfile.write(b"retry: 15000\n\n")
             while True:
                 if sid:
-                    with type(self)._UI_SESSIONS_LOCK:
-                        session = dict(type(self)._UI_SESSIONS.get(sid) or {})
-                    now = time.time()
-                    created = float(session.get("created_at", 0))
-                    active = (float(session.get("expires_at", 0)) > now
-                              and (created <= 0 or now - created < self._session_absolute_timeout_seconds()))
+                    active = self._active_session() is not None
                 else:
                     active = time.monotonic() < token_deadline
                 if not active:
@@ -2593,7 +2609,10 @@ class BackupUIHandler(BaseHTTPRequestHandler):
         self._send_refreshed_session_header()
         self.end_headers()
         try:
+            sid = self._stream_session_id
             for chunk in CheckManager.get().stream_output():
+                if sid and self._active_session() is None:
+                    return
                 self.wfile.write(chunk.encode("utf-8"))
                 self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError):
@@ -3756,7 +3775,10 @@ class BackupUIHandler(BaseHTTPRequestHandler):
         self._send_refreshed_session_header()
         self.end_headers()
         try:
+            sid = self._stream_session_id
             for chunk in stream_job_output(self.config, job_key, run_id):
+                if sid and self._active_session() is None:
+                    return
                 self.wfile.write(chunk.encode("utf-8"))
                 self.wfile.flush()
         except (BrokenPipeError, ConnectionResetError):

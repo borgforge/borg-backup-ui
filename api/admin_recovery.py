@@ -291,6 +291,8 @@ def recover_admin_access(config: dict[str, Any], username: str, password: str) -
         raise ValueError("Admin user was not found")
 
     target["username"] = normalized
+    for user in users:
+        user["session_version"] = secrets.token_hex(16)
     target["password_hash"] = hash_password(password)
     target["role"] = "admin"
     target["enabled"] = True

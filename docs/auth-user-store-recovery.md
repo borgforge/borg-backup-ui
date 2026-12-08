@@ -46,3 +46,12 @@ recovery action:
 Deleting or moving a valid user store is not a password-reset function. It is
 an emergency recovery procedure that intentionally removes all configured user
 accounts from the active installation.
+
+## Browser sessions after account changes
+
+Changing a role, disabling or deleting a user, or resetting a password as an
+administrator ends that user's browser sessions. A user changing their own
+password stays signed in on the current session. Their other sessions end.
+Browser event streams stop sending data when the session is revoked or expires.
+Local administrator recovery ends sessions for every account. After upgrading
+from a version without account-bound sessions, each browser must sign in once.

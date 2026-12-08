@@ -816,8 +816,10 @@ def test_ui_session_expired_is_invalid_and_removed():
     assert "sid-expired" not in BackupUIHandler._UI_SESSIONS
 
 
-def test_valid_ui_session_refreshes_browser_cookie():
+def test_valid_ui_session_refreshes_browser_cookie(tmp_path):
     h = _make_handler()
+    h.config = {"BACKUP_SCRIPTS_DIR": str(tmp_path)}
+    write_users_store(h.config, {"users": [{"username": "anna", "role": "viewer"}]})
     h.headers = {"Cookie": "bbui_session=sid-active"}
     h._ui_auth_enabled = lambda: True
     h._persist_sessions = lambda: None
@@ -826,6 +828,7 @@ def test_valid_ui_session_refreshes_browser_cookie():
     now = time.time()
     BackupUIHandler._UI_SESSIONS = {
         "sid-active": {
+            "username": "anna", "role": "viewer", "session_version": None,
             "created_at": now - 60,
             "expires_at": now + 60,
             "last_seen_at": now - 30,
@@ -885,3 +888,94 @@ def test_restore_allowed_roots_filter_broad_mount_collections(monkeypatch):
         "/mnt/disks/USB1",
         "/mnt/remotes/storagebox1",
     ]
+
+
+@pytest.fixture
+def signed_in_accounts(tmp_path, monkeypatch):
+    """Sign in two browsers for one operator and one for the administrator."""
+    config = {"BACKUP_SCRIPTS_DIR": str(tmp_path)}
+    password = "initial-test-password"
+    write_users_store(config, {"users": [
+        {"username": name, "role": role, "enabled": True,
+         "password_hash": hash_password(password, iterations=10000)}
+        for name, role in (("anna", "operator"), ("root", "admin"))
+    ]})
+    monkeypatch.setattr(BackupUIHandler, "_UI_SESSIONS", {})
+    monkeypatch.setattr(BackupUIHandler, "_LOGIN_FAILURES", {})
+
+    def login(name):
+        handler = _make_handler()
+        handler.config = config
+        handler._extra_response_headers = []
+        handler._security_audit = lambda *args, **kwargs: None
+        handler._read_json_body = lambda: {"username": name, "password": password}
+        handler._post_auth_login()
+        handler.headers["Cookie"] = handler._extra_response_headers[0][1].split(";")[0]
+        assert handler._is_ui_session_valid()
+        return handler
+
+    return login("anna"), login("anna"), login("root")
+
+
+@pytest.mark.parametrize("operation", ["demote", "disable", "reset", "delete", "self_change"])
+def test_account_changes_revoke_only_expected_sessions(signed_in_accounts, operation):
+    first, second, admin = signed_in_accounts
+    if operation in ("demote", "disable"):
+        changes = {"role": "viewer"} if operation == "demote" else {"enabled": False}
+        admin._read_json_body = lambda: {"username": "anna", **changes}
+        admin._put_auth_user_update()
+    elif operation == "reset":
+        admin._read_json_body = lambda: {"username": "anna", "password": "replacement-test-password"}
+        admin._post_auth_user_password_reset()
+    elif operation == "delete":
+        admin._read_json_body = lambda: {"username": "anna"}
+        admin._delete_auth_user()
+    else:
+        first._read_json_body = lambda: {"current_password": "initial-test-password",
+                                        "new_password": "replacement-test-password",
+                                        "new_password_confirm": "replacement-test-password"}
+        first._post_auth_change_password()
+
+    for _ in range(2):
+        assert first._is_ui_session_valid() == (operation == "self_change")
+        assert second._get_current_session_meta() is None
+        assert second._is_ui_session_valid() is False
+        assert admin._get_current_role() == "admin"
+        assert admin._is_ui_session_valid()
+        BackupUIHandler._UI_SESSIONS.clear()  # Repeat after reloading the persisted state.
+
+
+def test_unchanged_permissions_keep_session_but_legacy_session_needs_login(signed_in_accounts):
+    first, second, admin = signed_in_accounts
+    admin._read_json_body = lambda: {"username": "anna", "enabled": True, "role": "operator"}
+    admin._put_auth_user_update()
+    assert first._is_ui_session_valid()
+    del BackupUIHandler._UI_SESSIONS[second._session_id()]["session_version"]
+    assert second._is_ui_session_valid() is False
+
+
+def test_recovery_revokes_cached_sessions_for_every_user(signed_in_accounts):
+    first, _, admin = signed_in_accounts
+    recover_admin_access(admin.config, "root", "new-recovery-password")
+    assert admin._is_ui_session_valid() is False
+    assert first._is_ui_session_valid() is False
+
+
+def test_open_log_stream_stops_before_next_event(signed_in_accounts, monkeypatch):
+    import jobs_api
+    stream, _, admin = signed_in_accounts
+    assert stream._is_api_authorized()
+    stream.wfile = BytesIO()
+    stream.send_response = lambda status: None
+    stream.send_header = lambda *args: None
+    stream.end_headers = lambda: None
+
+    def chunks(*args):
+        yield "data: first\n\n"
+        admin._read_json_body = lambda: {"username": "anna", "enabled": False}
+        admin._put_auth_user_update()
+        yield "data: second\n\n"
+
+    monkeypatch.setattr(jobs_api, "stream_job_output", chunks)
+    stream._handle_sse("job")
+    assert stream.wfile.getvalue() == b"data: first\n\n"
