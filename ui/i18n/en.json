@@ -42,6 +42,8 @@
     "errors": {
       "usernameRequired": "Enter a username.",
       "usernameInvalid": "The username must contain 3-64 characters. Allowed: a-z, 0-9, dot, underscore, and hyphen.",
+      "usernameExists": "This username is already taken.",
+      "roleInvalid": "Select a valid role.",
       "passwordTooShort": "The password must contain at least 12 characters.",
       "passwordMismatch": "The password confirmation does not match.",
       "recoveryInvalid": "The recovery link is invalid or has expired.",
