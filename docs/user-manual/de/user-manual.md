@@ -1170,6 +1170,12 @@ Der Bereich **About** zeigt die installierte Borg-Backup-UI-Version, die gebünd
 
 ![Einstellungen - Benutzer](../assets/de/current/settings-users.png)
 
+Alle angemeldeten Benutzer können in der Seitenleiste ihr eigenes Konto verwalten.
+
+- **Abmelden** beendet nur die Sitzung in diesem Browser. Erscheint eine Fehlermeldung, versuchen Sie es erneut.
+- **Passwort ändern** erfordert das aktuelle Passwort und ein neues Passwort mit mindestens zwölf Zeichen. Die aktuelle Sitzung bleibt aktiv, alle anderen Sitzungen Ihres Kontos enden.
+- **Meine Sessions abmelden** beendet nach Bestätigung alle eigenen Sitzungen einschließlich der aktuellen. Nur Administratoren können die Sitzungen anderer Benutzer beenden.
+
 Der Bereich **Benutzer** ist sichtbar, wenn die Anwendung im Benutzer-Modus läuft und der angemeldete Benutzer Administratorrechte besitzt.
 
 Funktionen:

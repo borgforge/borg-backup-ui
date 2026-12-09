@@ -891,14 +891,15 @@ def test_restore_allowed_roots_filter_broad_mount_collections(monkeypatch):
 
 
 @pytest.fixture
-def signed_in_accounts(tmp_path, monkeypatch):
-    """Sign in two browsers for one operator and one for the administrator."""
+def signed_in_accounts(tmp_path, monkeypatch, request):
+    """Sign in two browsers for a selected role and one for a separate administrator."""
+    account_role = getattr(request, "param", "operator")
     config = {"BACKUP_SCRIPTS_DIR": str(tmp_path)}
     password = "initial-test-password"
     write_users_store(config, {"users": [
         {"username": name, "role": role, "enabled": True,
          "password_hash": hash_password(password, iterations=10000)}
-        for name, role in (("anna", "operator"), ("root", "admin"))
+        for name, role in (("anna", account_role), ("root", "admin"))
     ]})
     monkeypatch.setattr(BackupUIHandler, "_UI_SESSIONS", {})
     monkeypatch.setattr(BackupUIHandler, "_LOGIN_FAILURES", {})
@@ -979,3 +980,86 @@ def test_open_log_stream_stops_before_next_event(signed_in_accounts, monkeypatch
     monkeypatch.setattr(jobs_api, "stream_job_output", chunks)
     stream._handle_sse("job")
     assert stream.wfile.getvalue() == b"data: first\n\n"
+
+
+def _account_post(handler, action, body, origin="http://bbui.test"):
+    """Run a same-origin account POST through routing, returning status, JSON and session cookies."""
+    handler.path = f"/api/auth/{action}"
+    handler.command = "POST"
+    handler.headers.update(Host="bbui.test", Origin=origin)
+    handler._read_json_body = lambda: body
+    handler.wfile = BytesIO()
+    statuses, headers = [], []
+    handler.send_response = statuses.append
+    handler.send_header = lambda key, value: headers.append((key, value))
+    handler.end_headers = lambda: None
+    handler.do_POST()
+    cookies = [value for key, value in headers if key == "Set-Cookie" and value.startswith("bbui_session=")]
+    return statuses[0], json.loads(handler.wfile.getvalue()), cookies
+
+
+@pytest.mark.parametrize("signed_in_accounts", ["viewer", "operator", "admin"], indirect=True)
+@pytest.mark.parametrize("scope", ["single", "current", "all"])
+def test_account_logout_role_matrix(signed_in_accounts, scope):
+    first, second, unrelated = signed_in_accounts
+    allowed = scope != "all" or first._get_current_role() == "admin"
+    action = "logout" if scope == "single" else "logout-all-sessions"
+    status, data, cookies = _account_post(first, action, {"scope": scope, "username": "root"})
+    if allowed:
+        assert status == 200 and data["ok"]
+        assert len(cookies) == 1 and cookies[0].startswith("bbui_session=; Path=/; Max-Age=0;")
+        if scope != "single":
+            assert data["removed_sessions"] == (3 if scope == "all" else 2)
+    else:
+        assert status == 403 and data["code"] == "forbidden"
+        assert not cookies
+    for _ in range(2):
+        assert first._is_ui_session_valid() == (not allowed)
+        assert second._is_ui_session_valid() == (not allowed or scope == "single")
+        assert unrelated._is_ui_session_valid() == (not allowed or scope != "all")
+        BackupUIHandler._UI_SESSIONS.clear()
+
+
+@pytest.mark.parametrize("signed_in_accounts", ["viewer", "operator", "admin"], indirect=True)
+def test_account_password_role_matrix(signed_in_accounts):
+    first, second, unrelated = signed_in_accounts
+    new_password = "test-replacement-password"
+    body = {"username": "root", "current_password": "incorrect",
+            "new_password": new_password, "new_password_confirm": new_password}
+    assert _account_post(first, "change-password", body)[0] == 403
+    assert second._is_ui_session_valid()
+    body["current_password"] = "initial-test-password"
+    status, data, _ = _account_post(first, "change-password", body)
+    assert status == 200 and data["password_changed"] == "anna"
+    assert first._verify_user_credentials("anna", new_password)
+    assert first._verify_user_credentials("root", "initial-test-password")
+    assert first._is_ui_session_valid() and unrelated._is_ui_session_valid()
+    assert not second._is_ui_session_valid()
+
+
+@pytest.mark.parametrize("signed_in_accounts", ["viewer"], indirect=True)
+def test_self_service_keeps_authentication_origin_and_admin_checks(signed_in_accounts):
+    viewer, _, _ = signed_in_accounts
+    for path in ("users", "users/password-reset"):
+        assert _account_post(viewer, path, {})[0] == 403
+    for path in ("logout", "logout-all-sessions", "change-password"):
+        status, data, _ = _account_post(viewer, path, {}, origin="https://other.test")
+        assert status == 403 and data["code"] == "csrf_origin_mismatch"
+    assert viewer._is_ui_session_valid()
+    viewer.headers.clear()
+    for path in ("logout", "logout-all-sessions", "change-password"):
+        assert _account_post(viewer, path, {})[0] == 401
+
+
+def test_failed_logout_preserves_session_for_retry(signed_in_accounts, monkeypatch):
+    first, second, unrelated = signed_in_accounts
+
+    def fail_write(*args):
+        raise OSError("Session store unavailable")
+
+    monkeypatch.setattr("borg_backup_ui._write_sessions_store", fail_write)
+    for action in ("logout", "logout-all-sessions"):
+        status, _, cookies = _account_post(first, action, {})
+        assert status == 500 and not cookies
+        assert first._is_ui_session_valid() and second._is_ui_session_valid()
+        assert unrelated._is_ui_session_valid()

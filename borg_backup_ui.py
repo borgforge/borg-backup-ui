@@ -526,17 +526,24 @@ class BackupUIHandler(BaseHTTPRequestHandler):
                 out[sid] = item
             cls._UI_SESSIONS = out
 
-    def _persist_sessions(self) -> None:
+    def _persist_sessions(self, replacement: dict | None = None) -> None:
+        """Write current or replacement sessions, applying a replacement only after a successful write.
+
+        Callers preparing a replacement hold the session lock across selection and persistence.
+        A storage error propagates without partially committing a logout to memory.
+        """
         cls = type(self)
         with cls._UI_SESSIONS_LOCK:
+            sessions = cls._UI_SESSIONS if replacement is None else replacement
             rows = []
-            for sid, meta in (cls._UI_SESSIONS or {}).items():
+            for sid, meta in sessions.items():
                 if not isinstance(meta, dict):
                     continue
                 item = dict(meta)
                 item["sid"] = sid
                 rows.append(item)
             _write_sessions_store(self.config, {"schema_version": 1, "sessions": rows})
+            cls._UI_SESSIONS = sessions
 
     def _prune_sessions(self) -> None:
         self._load_sessions()
@@ -614,13 +621,13 @@ class BackupUIHandler(BaseHTTPRequestHandler):
         cls = type(self)
         with cls._UI_SESSIONS_LOCK:
             self._load_sessions()
-            for sid, meta in list(cls._UI_SESSIONS.items()):
-                if _normalize_username(meta.get("username", "")) == username:
-                    if sid == keep_sid:
-                        meta["session_version"] = version
-                    else:
-                        del cls._UI_SESSIONS[sid]
-            self._persist_sessions()
+            retained = {}
+            for sid, meta in cls._UI_SESSIONS.items():
+                if _normalize_username(meta.get("username", "")) != username:
+                    retained[sid] = meta
+                elif sid == keep_sid:
+                    retained[sid] = {**meta, "session_version": version}
+            self._persist_sessions(retained)
 
     def _is_ui_session_valid(self) -> bool:
         if not self._ui_auth_enabled():
@@ -783,6 +790,15 @@ class BackupUIHandler(BaseHTTPRequestHandler):
         ):
             return "viewer"
 
+        # Account actions derive the user from the session. Global sign-out
+        # additionally checks the live administrator role inside the handler.
+        if m == "POST" and p in {
+            "/api/auth/logout",
+            "/api/auth/change-password",
+            "/api/auth/logout-all-sessions",
+        }:
+            return "viewer"
+
         # Operator actions (run/test/restore)
         if p in {
             "/api/jobs/run",
@@ -799,9 +815,6 @@ class BackupUIHandler(BaseHTTPRequestHandler):
             "/api/storage/check/run",
             "/api/restore/precheck",
             "/api/restore/start",
-            "/api/auth/logout",
-            "/api/auth/change-password",
-            "/api/auth/logout-all-sessions",
         }:
             return "operator"
 
@@ -1477,17 +1490,23 @@ class BackupUIHandler(BaseHTTPRequestHandler):
         self._security_audit("auth_login", "ok", actor_user=session_user, actor_role=session_role)
         return {"ok": True, "auth_enabled": True, "auth_mode": "users", "username": session_user, "role": session_role}
 
-    def _post_auth_logout(self) -> dict:
-        cookies = _parse_cookie_header(self.headers.get("Cookie") or "")
-        sid = str(cookies.get("bbui_session") or "").strip()
-        self._load_sessions()
-        cls = type(self)
-        if sid:
-            with cls._UI_SESSIONS_LOCK:
-                cls._UI_SESSIONS.pop(sid, None)
-            self._persist_sessions()
+    def _expire_auth_cookies(self) -> None:
+        """Expire browser credentials and suppress the idle refresh from request authorization."""
+        self._refreshed_session_cookie = ""
         self._extra_response_headers.append(("Set-Cookie", "bbui_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict"))
         self._extra_response_headers.append(("Set-Cookie", "bbui_api_token=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict"))
+
+    def _post_auth_logout(self) -> dict:
+        """End only the requesting browser session and clear its cookies."""
+        sid = self._session_id()
+        cls = type(self)
+        with cls._UI_SESSIONS_LOCK:
+            self._load_sessions()
+            if sid in cls._UI_SESSIONS:
+                remaining = cls._UI_SESSIONS.copy()
+                del remaining[sid]
+                self._persist_sessions(remaining)
+        self._expire_auth_cookies()
         self._security_audit("auth_logout", "ok")
         return {"ok": True}
 
@@ -1534,43 +1553,36 @@ class BackupUIHandler(BaseHTTPRequestHandler):
         return {"ok": True, "password_changed": username}
 
     def _post_auth_logout_all_sessions(self) -> dict:
+        """End the caller's sessions, or all sessions for an authenticated administrator.
+
+        Raise PermissionError for a missing session or unauthorized global request.
+        Keep validation, removal and persistence under the same lock so concurrent
+        requests cannot reload a just-removed session before the store is updated.
+        """
         body = self._read_json_body()
-        scope = str(body.get("scope", "current")).strip().lower()
-        if scope not in {"current", "all"}:
-            scope = "current"
-
-        session = self._get_current_session_meta() or {}
-        current_username = _normalize_username(session.get("username", ""))
-        current_role = str(session.get("role", "")).strip().lower()
-        if not current_username:
-            self._security_audit("auth_logout_all_sessions", "failed", detail="no_active_session")
-            raise PermissionError("No active user session")
-
-        self._load_sessions()
-        cookies = _parse_cookie_header(self.headers.get("Cookie") or "")
-        current_sid = str(cookies.get("bbui_session") or "").strip()
+        scope = "all" if str(body.get("scope", "")).strip().lower() == "all" else "current"
         cls = type(self)
-
-        removed = 0
         with cls._UI_SESSIONS_LOCK:
-            if scope == "all":
-                if current_role != "admin":
-                    self._security_audit("auth_logout_all_sessions", "failed", target=current_username, detail="admin_required_for_scope_all")
-                    raise PermissionError("Only an administrator may terminate all sessions")
-                removed = len(cls._UI_SESSIONS)
-                cls._UI_SESSIONS = {}
-            else:
-                stale = [sid for sid, meta in cls._UI_SESSIONS.items()
-                         if _normalize_username(meta.get("username", "")) == current_username]
-                for sid in stale:
-                    cls._UI_SESSIONS.pop(sid, None)
-                removed = len(stale)
-        self._persist_sessions()
+            session = self._get_current_session_meta() or {}
+            username = _normalize_username(session.get("username", ""))
+            role = session.get("role", "")
+            if not username:
+                self._security_audit("auth_logout_all_sessions", "failed", detail="no_active_session")
+                raise PermissionError("No active user session")
+            if scope == "all" and role != "admin":
+                self._security_audit("auth_logout_all_sessions", "failed", target=username, detail="admin_required_for_scope_all")
+                raise PermissionError("Only an administrator may terminate all sessions")
 
-        if scope == "all" or current_sid:
-            self._extra_response_headers.append(("Set-Cookie", "bbui_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict"))
-            self._extra_response_headers.append(("Set-Cookie", "bbui_api_token=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict"))
-        self._security_audit("auth_logout_all_sessions", "ok", target=current_username, detail=f"scope={scope},removed={removed}")
+            before = len(cls._UI_SESSIONS)
+            if scope == "all":
+                self._persist_sessions({})
+            else:
+                self._revoke_account_sessions(username)
+            removed = before - len(cls._UI_SESSIONS)
+
+        self._expire_auth_cookies()
+        self._security_audit("auth_logout_all_sessions", "ok", actor_user=username, actor_role=role,
+                             target=username, detail=f"scope={scope},removed={removed}")
         return {"ok": True, "scope": scope, "removed_sessions": removed}
 
     def _post_auth_setup_admin(self) -> dict:
@@ -1625,8 +1637,7 @@ class BackupUIHandler(BaseHTTPRequestHandler):
             result = _recover_admin_access_with_token(self.config, token, password)
             username = str(result.get("username", "")).strip()
             cls._UI_SESSIONS = {}
-        self._extra_response_headers.append(("Set-Cookie", "bbui_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict"))
-        self._extra_response_headers.append(("Set-Cookie", "bbui_api_token=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict"))
+        self._expire_auth_cookies()
         self._security_audit("auth_admin_recovery", "ok", target=username)
         return {"ok": True, "username": username, "sessions_invalidated": True}
 
@@ -4144,12 +4155,10 @@ btn.addEventListener('click',doRecovery);
             path = urlparse(self.path).path
             if not self._authorize_api_request(path, request_id):
                 return
-            refreshed_session_cookie = self._refreshed_session_cookie
             self._extra_response_headers = []
             data = fn()
-            refreshed_session_cookie = self._refreshed_session_cookie or refreshed_session_cookie
-            if refreshed_session_cookie:
-                self._extra_response_headers.append(("Set-Cookie", refreshed_session_cookie))
+            if self._refreshed_session_cookie:
+                self._extra_response_headers.append(("Set-Cookie", self._refreshed_session_cookie))
             content = json.dumps(data, ensure_ascii=False).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "application/json; charset=utf-8")

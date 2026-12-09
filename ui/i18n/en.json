@@ -45,6 +45,7 @@
       "usernameExists": "This username is already taken.",
       "roleInvalid": "Select a valid role.",
       "passwordTooShort": "The password must contain at least 12 characters.",
+      "currentPasswordInvalid": "The current password is incorrect.",
       "passwordMismatch": "The password confirmation does not match.",
       "recoveryInvalid": "The recovery link is invalid or has expired.",
       "setupNotRequired": "Initial setup is no longer required."
@@ -140,6 +141,7 @@
     "theme": "Theme",
     "themeLight": "Light theme",
     "themeDark": "Dark theme",
+    "logoutFailed": "Sign-out failed. Please try again.",
     "logout": "Log out"
   },
   "maintenanceMode": {
