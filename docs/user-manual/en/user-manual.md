@@ -1374,6 +1374,12 @@ Imported SMB credentials, SSH keys and repository passphrases use local file nam
 
 **Job import:** Choosing Overwrite for a job never replaces an existing passphrase. The import identifies repositories with conflicts. Check access before the next backup. Skipped jobs do not import credentials unless another imported job uses the same repository. Credentials-only imports follow the job selection.
 
+**SSH keys in profile imports**
+
+Encrypted profile exports include the private SSH key if its configured file exists. The corresponding public key is included if a file with the same name and the suffix `.pub` also exists. For `/root/.ssh/id_rsa` this is `/root/.ssh/id_rsa.pub`. The import does not generate missing keys.
+
+**Review import** lists included and missing files by profile, the local path and the planned action. New profiles use `secrets/.ssh-<profile-key>` and `secrets/.ssh-<profile-key>.pub` in the data directory. The preview compares the contents of managed files. For existing custom paths it checks only file status. These files are skipped even when you choose Replace existing files. A missing key at a custom path must be provided separately.
+
 ### 9.11 Advanced
 
 ![Settings - Advanced](../assets/en/current/settings-advanced.png)

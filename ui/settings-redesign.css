@@ -1360,3 +1360,50 @@
 .smb-mount-state { font-weight: 600; }
 .smb-mount-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .smb-mount-controls > small { flex-basis: 100%; }
+
+/* Per-profile credential checks in the import wizard. */
+.modal-transfer-wizard .settings-transfer-wizard-summary { overflow-wrap: anywhere; }
+.profile-check-group {
+  margin-top: 12px;
+  overflow: hidden;
+  border: 1px solid var(--ui-color-border);
+  border-radius: var(--ui-radius-md);
+  color: var(--ui-color-text);
+  background: var(--ui-color-surface);
+  font-size: 13px;
+}
+.profile-check-group header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 9px 12px;
+  background: var(--ui-color-surface-subtle);
+  overflow-wrap: anywhere;
+}
+.profile-check-file {
+  display: grid;
+  grid-template-columns: minmax(0, 1.65fr) repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: 6px 12px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--ui-color-border);
+  overflow-wrap: anywhere;
+}
+.profile-check-cell { display: grid; justify-items: start; gap: 2px; min-width: 0; }
+.profile-check-cell small, .profile-check-path span, .profile-check-group header span {
+  color: var(--ui-color-text-muted);
+  font-size: 12px;
+}
+.profile-check-cell .ui-badge { white-space: normal; max-width: 100%; }
+.profile-check-path { grid-column: 1 / -1; min-width: 0; }
+.profile-check-path code { font-size: 12px; white-space: normal; }
+.modal-transfer-wizard .modal-body .profile-check-summary { margin: 12px 0; font-weight: 600; }
+@media (max-width: 720px) {
+  .profile-check-file { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .profile-check-file > strong { grid-column: 1 / -1; }
+  .profile-check-cell .ui-badge { padding: 2px 4px; }
+  .profile-check-cell .ui-badge::before { display: none; }
+  .profile-check-path span { display: block; }
+}

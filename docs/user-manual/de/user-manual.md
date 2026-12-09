@@ -1389,6 +1389,12 @@ Beim Import erhalten SMB-Zugangsdaten, SSH-Schlüssel und Repository-Passphrasen
 
 **Job-Import:** Auch „Überschreiben“ für einen Job ersetzt keine vorhandene Passphrase. Bei einem Konflikt nennt der Import die betroffenen Repositories. Prüfe deren Zugang vor dem nächsten Backup. Übersprungene Jobs importieren keine Zugangsdaten, außer ein anderer importierter Job verwendet dasselbe Repository. Beim reinen Import von Zugangsdaten gilt die Jobauswahl.
 
+**SSH-Schlüssel im Profil-Import**
+
+Der verschlüsselte Profil-Export enthält den privaten SSH-Schlüssel, wenn die konfigurierte Datei vorhanden ist. Die zugehörige öffentliche Datei wird mitgesichert, falls sie unter demselben Namen mit der Endung `.pub` vorhanden ist. Bei `/root/.ssh/id_rsa` ist das `/root/.ssh/id_rsa.pub`. Der Import erzeugt keinen fehlenden Schlüssel.
+
+Unter **Import prüfen** siehst du je Profil die enthaltenen und fehlenden Dateien, den lokalen Pfad und die geplante Aktion. Bei neuen Profilen verwendet der Import `secrets/.ssh-<Profilkennung>` und `secrets/.ssh-<Profilkennung>.pub` im Datenverzeichnis. Bei verwalteten Dateien zeigt die Vorschau, ob der Inhalt übereinstimmt. Für bestehende eigene Pfade prüft sie nur den Dateistatus. Diese Dateien werden auch bei „Vorhandene Dateien ersetzen“ übersprungen. Ein dort fehlender Schlüssel muss separat bereitgestellt werden.
+
 ### 9.11 Erweitert
 
 ![Einstellungen - Erweitert](../assets/de/current/settings-advanced.png)

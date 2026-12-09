@@ -1867,53 +1867,126 @@ def export_profile_secrets_backup(config: dict, password: str) -> dict:
     }
 
 
+def _profile_file_map(payload: dict) -> dict[str, dict]:
+    """Index encrypted file records by the same identity for preview and import."""
+    return {
+        f"{str(row.get('profile_type') or '').lower()}:{str(row.get('profile_key') or '').lower()}:{row.get('secret_type') or ''}": row
+        for row in payload["files"] if isinstance(row, dict)
+    }
+
+
+def _profile_file_bytes(row: dict) -> bytes:
+    """Decode file content, returning empty bytes for invalid or empty records."""
+    try:
+        return base64.b64decode(str(row.get("content_b64") or ""), validate=True)
+    except ValueError:
+        return b""
+
+
+def _profile_file_reference(profile: dict, kind: str) -> str:
+    """Return the configured local reference, including the public-key suffix."""
+    if kind == "smb_cred":
+        return str(profile.get("password_file") or "")
+    path = str(profile.get("ssh_key_path") or "")
+    return path + ".pub" if path and kind == "ssh_public_key" else path
+
+
+def _configured_file_status(reference: str) -> str:
+    """Check only metadata for an existing local profile. Never open a custom credential."""
+    path = Path(reference)
+    if not path.is_absolute():
+        return "unchecked"
+    try:
+        mode = path.lstat().st_mode
+    except FileNotFoundError:
+        return "missing"
+    except (OSError, ValueError):
+        return "unchecked"
+    if stat.S_ISLNK(mode):
+        return "link"
+    return "exists" if stat.S_ISREG(mode) else "notFile"
+
+
 def preview_profile_secrets_backup(config: dict, password: str, payload_b64: str) -> dict:
+    """Compare encrypted package files with managed targets without writing files.
+
+    Keep manifest entries for API clients. File checks also list omitted files,
+    distinguish new profiles from missing files and never open custom paths.
+    """
     enc = _decode_encrypted_export_payload(payload_b64)
     plaintext, encryption_format = _decrypt_encrypted_export(enc, str(password or ""))
     payload = _decode_encrypted_json_payload(plaintext)
     _validate_profile_export(payload)
-    manifest = payload.get("manifest") if isinstance(payload.get("manifest"), list) else []
-    incoming_settings_payload = payload.get("settings_payload") if isinstance(payload.get("settings_payload"), dict) else None
-    settings_payload = _canonical_profile_payload(config)
-    smb_map, storage_map = _profile_maps(settings_payload)
-    smb_keys = set(smb_map.keys())
-    storage_keys = set(storage_map.keys())
+    incoming = payload["settings_payload"]
+    smb, storage = _profile_maps(_canonical_profile_payload(config))
+    local_profiles = {"smb": smb, "storage": storage}
+    source_smb, source_storage = _profile_maps(incoming)
+    source_profiles = {"smb": source_smb, "storage": source_storage}
+    files = _profile_file_map(payload)
+    manifest = {}
+    for entry in payload["manifest"]:
+        if not isinstance(entry, dict):
+            raise ConfigurationExportError()
+        identity = (str(entry.get("profile_type") or "").strip().lower(),
+                    str(entry.get("profile_key") or "").strip().lower(),
+                    str(entry.get("secret_type") or "").strip())
+        if identity in manifest:
+            raise ConfigurationExportError()
+        manifest[identity] = entry
 
-    rows = []
-    for m in manifest:
-        if not isinstance(m, dict):
-            continue
-        ptype = str(m.get("profile_type") or "").strip().lower()
-        pkey = str(m.get("profile_key") or "").strip().lower()
-        stype = str(m.get("secret_type") or "").strip()
-        source_sha = str(m.get("sha256") or "").strip()
-        profile_exists = (pkey in smb_keys) if ptype == "smb" else (pkey in storage_keys if ptype == "storage" else False)
-        target = _profile_target(config, ptype, pkey, stype)
+    expected = dict.fromkeys(manifest)
+    for scope, profiles in source_profiles.items():
+        kinds = ("smb_cred",) if scope == "smb" else ("ssh_private_key", "ssh_public_key")
+        for key in profiles:
+            for kind in kinds:
+                expected.setdefault((scope, key, kind))
 
-        status = "profile_missing" if not profile_exists else "missing"
+    rows, checks = [], []
+    for scope, key, kind in expected:
+        target = _profile_target(config, scope, key, kind)
+        source = source_profiles[scope].get(key)
+        local = local_profiles[scope].get(key)
+        profile = local if local is not None else _local_profile(config, scope, source or {"key": key})
+        reference = _profile_file_reference(profile, kind)
+        identity = (scope, key, kind)
+        entry = manifest.get(identity)
+        file = files.get(":".join(identity))
+        content = _profile_file_bytes(file) if entry and file else b""
+        package = "included" if content else "invalid" if entry else "omitted"
         local_sha = ""
-        lb = _read_import_secret(target) if profile_exists else None
-        if lb is not None:
-            local_sha = hashlib.sha256(lb).hexdigest()
-            status = "present_match" if (source_sha and source_sha == local_sha) else "present_mismatch"
-        rows.append({
-            "profile_type": ptype,
-            "profile_key": pkey,
-            "secret_type": stype,
-            "target_path": str(target),
-            "status": status,
-            "source_sha256": source_sha,
-            "local_sha256": local_sha,
+        custom = bool(reference and local is not None and Path(reference) != target)
+        if not reference:
+            state = "unconfigured"
+        elif custom:
+            state = _configured_file_status(reference)
+        else:
+            current = _read_import_secret(target)
+            state = "missing"
+            if current is not None:
+                local_sha = hashlib.sha256(current).hexdigest()
+                state = "exists" if not content else "present_match" if content == current else "present_mismatch"
+        base = {"profile_type": scope, "profile_key": key, "secret_type": kind}
+        checks.append({
+            **base, "profile_name": str(profile.get("name") or key),
+            "profile_status": "existing" if local is not None else "new" if source is not None else "unavailable",
+            "package": package, "file_status": state, "target_path": reference,
+            "custom_path": custom,
+            "source_path": str((entry or {}).get("target_path") or _profile_file_reference(source or {}, kind)),
         })
+        if entry:
+            rows.append({
+                **base, "target_path": reference,
+                "status": state if local is not None else "profile_missing",
+                "source_sha256": hashlib.sha256(content).hexdigest() if content else "",
+                "local_sha256": local_sha,
+            })
     return {
         "format": payload.get("format"),
         "count": len(rows),
         "entries": rows,
-        "settings_preview": _preview_settings_payload(config, incoming_settings_payload),
-        "profile_options": {
-            "smb": sorted(smb_keys),
-            "storage": sorted(storage_keys),
-        },
+        "file_checks": checks,
+        "settings_preview": _preview_settings_payload(config, incoming),
+        "profile_options": {"smb": sorted(smb), "storage": sorted(storage)},
         **_encryption_preview_metadata(encryption_format),
     }
 
@@ -1944,15 +2017,8 @@ def import_profile_secrets_backup(
     _validate_profile_export(payload)
 
     manifest = payload.get("manifest") if isinstance(payload.get("manifest"), list) else []
-    files = payload.get("files") if isinstance(payload.get("files"), list) else []
-    incoming_settings_payload = payload.get("settings_payload") if isinstance(payload.get("settings_payload"), dict) else None
-    file_map = {}
-    for f in files:
-        if not isinstance(f, dict):
-            continue
-        fid = f"{str(f.get('profile_type') or '').lower()}:{str(f.get('profile_key') or '').lower()}:{str(f.get('secret_type') or '')}"
-        file_map[fid] = f
-
+    incoming_settings_payload = payload["settings_payload"]
+    file_map = _profile_file_map(payload)
     map_override = profile_map if isinstance(profile_map, dict) else {}
     selected = set(str(x).strip() for x in (selected_entries or []) if str(x).strip())
 
@@ -2000,12 +2066,8 @@ def import_profile_secrets_backup(
 
         target = _profile_target(config, ptype, mapped_profile_key, stype)
         # Existing custom paths remain untouched, including in secrets-only mode.
-        if ptype == "smb":
-            reference = smb_map[mapped_profile_key].get("password_file")
-        else:
-            reference = storage_map[mapped_profile_key].get("ssh_key_path")
-            if reference and stype == "ssh_public_key":
-                reference += ".pub"
+        profile = (smb_map if ptype == "smb" else storage_map)[mapped_profile_key]
+        reference = _profile_file_reference(profile, stype)
         if not reference or Path(reference) != target:
             report.append({"entry_id": entry_id, "status": "custom_target"})
             continue
@@ -2013,10 +2075,7 @@ def import_profile_secrets_backup(
         if not source_file:
             report.append({"entry_id": entry_id, "status": "missing_content"})
             continue
-        try:
-            content = base64.b64decode(str(source_file.get("content_b64") or ""), validate=True)
-        except ValueError:
-            content = b""
+        content = _profile_file_bytes(source_file)
         if not content:
             report.append({"entry_id": entry_id, "status": "invalid_content"})
             continue
