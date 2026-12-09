@@ -2,7 +2,7 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "borg-backup-ui">
 <!ENTITY author    "Thorsten Steinberg">
-<!ENTITY version   "2026.12.08.1126">
+<!ENTITY version   "2026.12.09.1127">
 <!ENTITY github    "https://raw.githubusercontent.com/borgforge/borg-backup-ui">
 <!ENTITY pluginURL "&github;/main/&name;.plg">
 <!ENTITY bootdir   "/boot/config/plugins/&name;">
@@ -20,6 +20,21 @@
 
 <CHANGES>
 <![CDATA[
+###2026.12.09.1127###
+### Bug Fixes
+
+- Report unexpectedly terminated Borg backup and maintenance processes as failures and skip subsequent repository maintenance. (#775)
+- When creating a user, Settings now identifies the field that needs correction and explains the password, username or role requirement in German or English. (#781)
+- Fix an incorrect initial setup prompt on the dashboard for viewers and operators. Setup actions appear only for administrators with confirmed setup information. (#784)
+
+### Security
+
+- Validate archive names and download literal file and directory selections in Browse & Restore. (#773)
+- Keep recovery link tokens out of generated HTML and prevent caching of the admin recovery page. (#774)
+- Sign in again after installing this update. Changing an account's role, disabling it, or resetting its password now ends its browser sessions, including live log views. Changing your own password keeps the browser you are using signed in. (#777)
+- Viewers can now sign out, change their own password and end their own sessions. All roles can reach these actions from the sidebar. A failed sign-out now shows an error. (#778)
+- Viewers can see the archive list in Repositories. Browse & Restore, archive contents and downloads now require operator or administrator access. (#779)
+
 ###2026.12.08.1126###
 ### Migration and compatibility
 
@@ -49,11 +64,6 @@
 - Continue configured prune, compact and repository checks when Docker containers or VMs cannot restart after successful archive creation. Report the affected workloads as a warning and retain pending recovery details, without hiding backup, maintenance or unexpected recovery errors. (#747)
 - Restore tests now select the newest archive matching the selected job's current or historical prefixes, including when jobs share a repository. Missing matches or invalid selection data fail instead of testing another job's backup. Review archive names in older shared-repository test reports and rerun affected jobs after updating. (#753)
 
-###2026.11.13.1206###
-### Security
-
-- Update SQLite in the bundled Python 3.13 runtime to 3.54.1 to address the tracked SQLite library vulnerabilities. The plugin includes the updated private runtime for offline use; an independently installed external Python remains managed by its provider. (#732, #706, #707, #708, #709, #710, #711, #712, #713, #714, #715, #718)
-
 ]]>
 </CHANGES>
 
@@ -79,8 +89,8 @@ PLUGIN_DIR="/boot/config/plugins/${NAME}"
 PACKAGE_FILE="${PLUGIN_DIR}/${NAME}-${VERSION}.txz"
 PACKAGE_TMP="${PACKAGE_FILE}.tmp"
 PACKAGE_URL="&pkgurl;"
-EXPECTED_MD5="a443f944406cde2ee44efb3c828494e5"
-EXPECTED_SHA256="842ac50f81cd7c590a11b67c5689044ae9b68023b8f2462e07eb5ecdbaf85772"
+EXPECTED_MD5="20af328d08840c75e635646a6bc8d694"
+EXPECTED_SHA256="e1fde3c7e1e797e201e7f4c1157ac83f4172644b9f44c72526da1bc56444c04a"
 INSTALLED_MD5_FILE="${PLUGIN_DIR}/.installed-package-md5"
 VENDOR_DIR="${PLUGIN_DIR}/runtime/vendor"
 VENDOR_BUNDLE_DIR="${PLUGIN_DIR}/runtime/vendor-bundles"
