@@ -1164,6 +1164,8 @@ The **About** section shows the installed Borg Backup UI version, bundled BorgBa
 
 All signed-in users can manage their own account from the sidebar.
 
+**One-time sign-in after updating** – On first startup, the `session_digests_v2` migration ends existing browser sessions. Sign in again in each browser. Accounts and passwords are unchanged. The application stores only the SHA-256 digest of each session identifier. New sessions remain valid across restarts until they expire. Restoring an old session file causes the plugin to expire those legacy sessions again on startup.
+
 - **Log out** ends only this browser session. If an error appears, try again.
 - **Change password** requires the current password and a new password of at least 12 characters. This session stays active and all other sessions for your account end.
 - **Sign out my sessions** asks for confirmation, then ends all your sessions including the current one. Only administrators can end other users' sessions.

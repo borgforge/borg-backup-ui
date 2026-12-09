@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
+import re
 import secrets
 from pathlib import Path
 
@@ -134,11 +136,35 @@ def default_users_store() -> dict:
     }
 
 
+SESSION_SCHEMA = 2
+_SESSION_FIELDS = frozenset({
+    "sid_sha256", "mode", "username", "role", "session_version", "created_at", "last_seen_at", "expires_at",
+})
+
+
+def session_digest(cookie: str) -> str:
+    """Return the lookup digest for a browser credential, or no key for an absent cookie."""
+    return hashlib.sha256(cookie.encode("utf-8")).hexdigest() if cookie else ""
+
+
 def default_sessions_store() -> dict:
-    return {
-        "schema_version": 1,
-        "sessions": [],
-    }
+    """Return a fresh empty digest-only browser session store."""
+    return {"schema_version": SESSION_SCHEMA, "sessions": []}
+
+
+def _valid_session_row(row: object) -> bool:
+    """Reject legacy credentials, unexpected fields and malformed digest keys."""
+    if not isinstance(row, dict) or not row.keys() <= _SESSION_FIELDS:
+        return False
+    digest = row.get("sid_sha256")
+    if not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest):
+        return False
+    for field in ("created_at", "last_seen_at", "expires_at"):
+        value = row.get(field, 0)
+        if type(value) not in (int, float) or not 0 <= value < math.inf:
+            return False
+    return all(isinstance(row.get(field), str) or row.get(field) is None
+               for field in ("mode", "username", "role", "session_version"))
 
 
 def read_users_store(config: dict) -> dict:
@@ -189,33 +215,29 @@ def write_users_store(config: dict, data: dict) -> None:
 
 
 def read_sessions_store(config: dict) -> dict:
-    fp = sessions_file(config)
-    if not fp.exists():
-        return default_sessions_store()
+    """Load only version 2 session rows. Never authenticate via legacy identifiers."""
     try:
-        raw = json.loads(fp.read_text(encoding="utf-8"))
-        if not isinstance(raw, dict):
-            return default_sessions_store()
-        raw.setdefault("schema_version", 1)
-        raw.setdefault("sessions", [])
-        if not isinstance(raw["sessions"], list):
-            raw["sessions"] = []
-        return raw
-    except (OSError, json.JSONDecodeError, TypeError, ValueError):
+        raw = json.loads(sessions_file(config).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
         return default_sessions_store()
+    if (not isinstance(raw, dict) or raw.get("schema_version") != SESSION_SCHEMA
+            or not isinstance(raw.get("sessions"), list)):
+        return default_sessions_store()
+    return {"schema_version": SESSION_SCHEMA, "sessions": [row for row in raw["sessions"] if _valid_session_row(row)]}
 
 
 def write_sessions_store(config: dict, data: dict) -> None:
-    fp = sessions_file(config)
-    fp.parent.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps(data, ensure_ascii=False, indent=2) + "\n"
-    tmp = fp.with_suffix(".json.tmp")
-    tmp.write_text(payload, encoding="utf-8")
-    os.replace(tmp, fp)
-    try:
-        os.chmod(fp, 0o600)
-    except OSError:
-        pass
+    """Atomically persist digest-only rows. Reject unsafe input before touching the store."""
+    rows = data.get("sessions")
+    if (data.get("schema_version") != SESSION_SCHEMA or not isinstance(rows, list)
+            or not all(_valid_session_row(row) for row in rows)):
+        raise ValueError("Invalid browser session store")
+    if __package__:
+        from .inventory_store import atomic_write_json
+    else:
+        from inventory_store import atomic_write_json
+
+    atomic_write_json(sessions_file(config), {"schema_version": SESSION_SCHEMA, "sessions": rows})
 
 
 def normalize_username(name: str) -> str:

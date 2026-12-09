@@ -13,6 +13,11 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any, Dict, List
 
+if __package__:
+    from .security_utils import mask_session_credentials
+else:
+    from security_utils import mask_session_credentials
+
 
 SECRET_KEY_RE = re.compile(r"(password|passphrase|secret|token|auth|private[_-]?key|ssh[_-]?key|borg[_-]?key|keyfile|borg_passcommand)", re.IGNORECASE)
 SECRET_LINE_RE = re.compile(r"(?i)(password|passphrase|token|secret|ssh[_-]?key|borg[_-]?key|keyfile|borg_passcommand)\s*=\s*([^\s]+)")
@@ -43,7 +48,7 @@ def _root_from_config(config: dict) -> Path:
 def _sanitize_scalar(value: Any) -> Any:
     if not isinstance(value, str):
         return value
-    text = SSH_PRIVATE_KEY_RE.sub("[MASKED_PRIVATE_KEY]", value)
+    text = SSH_PRIVATE_KEY_RE.sub("[MASKED_PRIVATE_KEY]", mask_session_credentials(value))
     text = SSH_URI_RE.sub("ssh://[MASKED_SSH_REMOTE]", text)
     text = HTTP_URI_RE.sub(lambda m: "https://[MASKED_URL]" if m.group(0).lower().startswith("https://") else "http://[MASKED_URL]", text)
     text = EMAIL_RE.sub("[MASKED_EMAIL]", text)
@@ -59,7 +64,7 @@ def sanitize_data(value: Any) -> Any:
         out: Dict[str, Any] = {}
         for key, raw in value.items():
             key_s = str(key)
-            if key_s == "content_b64" or SECRET_KEY_RE.search(key_s):
+            if key_s.lower() in {"content_b64", "bbui_session", "sid", "sid_sha256", "session_id"} or SECRET_KEY_RE.search(key_s):
                 out[key_s] = "[MASKED]"
             elif PRIVACY_KEY_RE.search(key_s):
                 out[key_s] = "[MASKED]"

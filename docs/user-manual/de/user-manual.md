@@ -1178,6 +1178,8 @@ Der Bereich **About** zeigt die installierte Borg-Backup-UI-Version, die gebünd
 
 Alle angemeldeten Benutzer können in der Seitenleiste ihr eigenes Konto verwalten.
 
+**Einmalige Neuanmeldung nach dem Update** – Beim ersten Start beendet die Migration `session_digests_v2` alle bisherigen Browsersitzungen. Melden Sie sich in jedem Browser erneut an. Benutzerkonten und Passwörter bleiben unverändert. Die Anwendung speichert nur noch den SHA-256-Prüfwert der Sitzungskennung. Neue Sitzungen bleiben bei einem Neustart bis zu ihrem Ablauf gültig. Wird eine alte Sitzungsdatei wiederhergestellt, beendet das Plugin diese alten Sitzungen beim nächsten Start erneut.
+
 - **Abmelden** beendet nur die Sitzung in diesem Browser. Erscheint eine Fehlermeldung, versuchen Sie es erneut.
 - **Passwort ändern** erfordert das aktuelle Passwort und ein neues Passwort mit mindestens zwölf Zeichen. Die aktuelle Sitzung bleibt aktiv, alle anderen Sitzungen Ihres Kontos enden.
 - **Meine Sessions abmelden** beendet nach Bestätigung alle eigenen Sitzungen einschließlich der aktuellen. Nur Administratoren können die Sitzungen anderer Benutzer beenden.
