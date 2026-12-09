@@ -101,9 +101,33 @@ def jobs(tmp_path):
     return transfer.export_jobs_bundle_encrypted(config, PASSWORD)["payload_b64"]
 
 
+def test_job_preview_compares_older_managed_names_without_changing_import_targets(tmp_path):
+    config, secret = _canonical_source(tmp_path / "source")
+    legacy = secret.rename(secret.with_name(".borg-passphrase-appdata_local"))
+    store = read_repository_store(config)
+    store["repositories"][0]["passphrase_ref"] = str(legacy)
+    write_repository_store(config, store)
+    payload = transfer.export_jobs_bundle_encrypted(config, PASSWORD)["payload_b64"]
+
+    def check():
+        return transfer.preview_jobs_bundle_encrypted(config, PASSWORD, payload)["jobs"][0]["passphrase"]
+
+    match = check()
+    assert match["status"] == "present_match" and match["custom_path"]
+    assert match["local"] is None and match["target_path"] == str(legacy)
+    legacy.write_bytes(b"changed")
+    assert check()["status"] == "present_mismatch"
+    result = transfer.import_jobs_bundle_encrypted(config, PASSWORD, payload, mode="overwrite", dry_run=False)
+    assert result["restored_passphrases"] == 0
+    assert legacy.read_bytes() == b"changed" and not secret.exists()
+    legacy.rename(tmp_path / "elsewhere")
+    legacy.symlink_to(tmp_path / "elsewhere")
+    assert check()["status"] == "link"
+
+
 def test_job_preview_uses_configured_local_reference_without_opening_it(tmp_path, monkeypatch):
     config, secret = _canonical_source(tmp_path / "source")
-    custom = secret.rename(secret.with_name(".borg-passphrase-legacy"))
+    custom = secret.rename(tmp_path / ".borg-passphrase-legacy")
     store = read_repository_store(config)
     store["repositories"][0]["passphrase_ref"] = str(custom)
     write_repository_store(config, store)

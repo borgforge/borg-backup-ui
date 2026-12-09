@@ -373,7 +373,8 @@ def _passphrase_preview(config: dict, key: str, repository: dict, local: dict | 
     """Keep package evidence distinct from the local destination and file state.
 
     Compare managed files with the actual encrypted payload when available.
-    Custom paths come only from the local inventory and are never opened.
+    Older managed names are eligible only via the local inventory. Paths
+    outside the managed naming scheme receive metadata checks only.
     """
     info = {"status": "unknown", "bundle": meta, "local": None, "target_path": ""}
     if not key:
@@ -395,6 +396,20 @@ def _passphrase_preview(config: dict, key: str, repository: dict, local: dict | 
     target = _import_secret_path(config, key, "passphrase")
     if files is not None and local is not None and str(target) != reference:
         info.update(custom_path=True, target_path=reference, status=_configured_file_status(reference))
+        # Older installations used the job key as the filename. Only compare a
+        # managed local file. The import write target remains repository-based.
+        candidate = Path(reference)
+        if (info["status"] != "exists" or not expected or candidate.parent != target.parent
+                or not re.fullmatch(r"\.borg-passphrase-[a-zA-Z0-9_-]+", candidate.name)):
+            return info
+        try:
+            current = _read_import_secret(candidate)
+        except (OSError, ImportSecretTargetError):
+            return info
+        if current is None:
+            info["status"] = "missing"
+        else:
+            info["status"] = "present_match" if hashlib.sha256(current).hexdigest() == expected else "present_mismatch"
         return info
     info["target_path"] = str(target)
     current = _read_import_secret(target)

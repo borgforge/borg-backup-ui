@@ -62,11 +62,13 @@ const { chromium } = require('playwright');
         const first = {job_key: 'a', name: 'Appdata', location: 'local', archive_prefix: 'appdata-backup',
           repository_key: 'local', repository: {display_name: 'Appdata Lokal'}, conflict: 'exists',
           passphrase: {package: 'included', custom_path: true, repository_exists: true,
-            target_path: '/boot/config/borg-backup/secrets/.borg-passphrase-appdata', status: 'exists'}};
+            target_path: '/boot/config/borg-backup/secrets/.borg-passphrase-appdata_local', status: 'present_match'}};
         const jobs = [first, {...first, job_key: 'b', name: 'Dokumente', archive_prefix: 'docs-backup'},
           {...first, job_key: 'c', location: 'usb', repository_key: 'usb', repository: {display_name: 'Appdata USB'},
             passphrase: {package: 'included', repository_exists: true,
               target_path: '/boot/config/borg-backup/secrets/.borg-passphrase-usb', status: 'present_match'}}];
+        window.checkComparisons = () => renderJobPassphrases(['exists', 'present_mismatch', 'missing'].map(
+          status => [{...first, passphrase: {...first.passphrase, status}}]));
         window.openJobs = () => {
           window.jobResult = settingsTransferRunSecureJobsWizard({jobs, job_count: 3, passphrase_count: 2}, jobs, 'backup.jobs.enc');
         };
@@ -94,7 +96,20 @@ const { chromium } = require('playwright');
       for (const value of ['Appdata', 'Dokumente', labels.included, labels.exists, labels.customPath, '.borg-passphrase-appdata']) {
         assert(shared.includes(value), value);
       }
-      assert((await files.last().innerText()).includes(labels.present_match));
+      for (const file of await files.all()) {
+        const text = await file.innerText();
+        for (const value of [labels.local, labels.exists, labels.comparison, labels.present_match]) {
+          assert(text.includes(value), value);
+        }
+      }
+      assert.equal(await page.locator('.job-comparison-summary').innerText(),
+        catalog.settings.transfer.allIdentical.replace('{matched}', '2').replace('{total}', '2'));
+      const comparisons = await page.evaluate(() => {
+        const div = document.createElement('div');
+        div.innerHTML = window.checkComparisons();
+        return [...div.querySelectorAll('.job-passphrase-row .ui-badge')].map(el => el.textContent);
+      });
+      assert.deepEqual(comparisons, [labels.notCompared, labels.present_mismatch, labels.notCompared]);
       assert(await page.locator('.modal-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
       await capture('passphrases');
       await page.locator('[data-import-view=jobs]').click();

@@ -3707,27 +3707,39 @@ function settingsTransferPassphraseAction(rows, scope, modes) {
   return file.status === 'missing' ? 'create' : 'keep';
 }
 
-/** Render package evidence and the local state separately, without file contents or hashes. */
+/** Show presence independently of the comparison result for each repository. */
 function renderJobPassphrases(groups, decision = null) {
   const label = key => escHtml(settingsT(`transfer.fileCheck.${key}`));
-  return groups.map(rows => {
+  let matched = 0;
+  let different = 0;
+  const items = groups.map(rows => {
     const row = rows[0];
     const file = row.passphrase || {};
     const jobs = rows.map(job => [job.name || job.job_key, job.location].filter(Boolean).join(' · ')).join(', ');
     const title = settingsTransferRepositoryName(row);
-    const status = file.status === 'present' ? 'exists' : file.status || 'unchecked';
-    const local = status === 'unknown' ? 'unchecked' : status;
+    const compared = ['present_match', 'present_mismatch'].includes(file.status);
+    const local = compared || file.status === 'present' ? 'exists'
+      : !file.status || file.status === 'unknown' ? 'unchecked' : file.status;
+    const comparison = compared ? file.status : 'notCompared';
+    if (comparison === 'present_match') matched++;
+    if (comparison === 'present_mismatch') different++;
     const action = decision ? settingsTransferPassphraseAction(rows, decision.scope, decision.rowModes) : '';
-    const tone = local === 'present_match' ? 'success' : local === 'present_mismatch' ? 'warning' : 'neutral';
+    const tone = comparison === 'present_match' ? 'success' : comparison === 'present_mismatch' ? 'warning' : 'neutral';
     return `<div class="job-passphrase-row">
       <span class="job-passphrase-repo"><strong>${escHtml(title)}</strong>
         <small>${escHtml(settingsT('transfer.linkedImportJobs', { jobs }))}</small></span>
       <span><small>${label('package')}</small>${label(file.package || 'unchecked')}</span>
-      <span><small>${label('local')}</small><span class="ui-badge ui-badge--${tone}">${label(local)}</span></span>
-      ${action ? `<span><small>${label('action')}</small><strong>${label(action)}</strong></span>` : ''}
+      <span><small>${label('local')}</small>${label(local)}</span>
+      <span><small>${label('comparison')}</small><span class="ui-badge ui-badge--${tone}">${label(comparison)}</span></span>
       ${file.target_path ? `<div class="job-passphrase-path"><small>${label(file.custom_path ? 'customPath' : 'target')}</small> <code>${escHtml(file.target_path)}</code></div>` : ''}
+      ${action ? `<div class="job-passphrase-action"><small>${label('action')}</small> <strong>${label(action)}</strong></div>` : ''}
     </div>`;
   }).join('');
+  const total = groups.length;
+  const unchecked = total - matched - different;
+  const summary = settingsT(matched === total ? 'transfer.allIdentical' : 'transfer.comparisonSummary',
+    { total, matched, different, unchecked });
+  return total ? `<strong class="job-comparison-summary">${escHtml(summary)}</strong>${items}` : '';
 }
 
 function settingsTransferPlannedActionLines(row, scope, rowModes) {

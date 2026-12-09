@@ -1372,7 +1372,7 @@ New encrypted exports use a versioned, authenticated envelope. Wrong passwords a
 
 Imported SMB credentials, SSH keys and repository passphrases use local file names under the data directory's `secrets` folder. Source paths are never used as write destinations. Existing profiles with custom paths keep their files. Check the profile mapping and local path if files were skipped.
 
-**Jobs** shows which jobs already exist locally. **Passphrases** lists each repository with its jobs, the file in the package and the local file status at the displayed path. Several jobs can share a file. For custom paths the preview only checks file presence. It never reads or replaces these files. The selection under **Jobs** applies to both views.
+**Jobs** shows which jobs already exist locally. **Passphrases** lists each repository with its jobs, the file in the package and the local file status at the displayed path. Several jobs can share a file. “Present” describes only the local file status. **File comparison** shows whether the contents match, including for older managed filenames. “Not compared” means the contents were not checked, for example for external paths or missing package files. The selection under **Jobs** applies to both views.
 
 **Job import:** Choosing Overwrite for a job never replaces an existing passphrase. The import identifies repositories with conflicts. Check access before the next backup. Skipped jobs do not import credentials unless another imported job uses the same repository. Credentials-only imports follow the job selection.
 
