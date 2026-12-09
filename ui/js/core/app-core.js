@@ -94,6 +94,11 @@ async function fetchSetupStatus(force = false) {
   return data;
 }
 
+/** Return whether the signed-in role may browse archives and use Browse & Restore. */
+function canBrowseArchives() {
+  return state.currentRole === 'operator' || state.currentRole === 'admin';
+}
+
 function maintenanceFallbackPage() {
   return state.currentRole === 'admin' ? 'settings' : 'hilfe';
 }
@@ -105,7 +110,7 @@ function maintenanceFallbackPage() {
  * @param {string} page Requested page identifier.
  */
 function navigate(page) {
-  if (page === 'settings' && state.currentRole !== 'admin') {
+  if ((page === 'settings' && state.currentRole !== 'admin') || (page === 'restore' && !canBrowseArchives())) {
     page = 'dashboard';
   }
   if (isStartupMaintenanceMode() && !isMaintenancePageAllowed(page)) {
@@ -423,6 +428,7 @@ window.BBUI.core.toggleMobileNav = toggleMobileNav;
 window.BBUI.core.closeMobileNav = closeMobileNav;
 window.BBUI.core.setAction = setCoreAction;
 window.BBUI.core.runAction = runCoreAction;
+window.BBUI.core.canBrowseArchives = canBrowseArchives;
 window.BBUI.core.navigate = navigate;
 window.BBUI.core.getCurrentPage = getCurrentPage;
 window.BBUI.core.isStartupMaintenanceMode = isStartupMaintenanceMode;

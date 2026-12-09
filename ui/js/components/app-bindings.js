@@ -57,6 +57,7 @@
     const maintenanceTitle = t('maintenanceMode.settingsReadOnly');
     const settingsNav = document.querySelector('.nav-item[data-page="settings"]');
     if (settingsNav) settingsNav.style.display = canSettings ? '' : 'none';
+    _setHidden('.nav-item[data-page="restore"]', !core()?.canBrowseArchives?.());
     _setHidden('#sidebar-system-health', !canSettings);
     const signedIn = !!document.getElementById('auth-current-user')?.dataset.username;
     document.getElementById('auth-own-actions')?.classList.toggle('hidden', !signedIn || maintenance);

@@ -14,7 +14,7 @@ const {chromium} = require('playwright');
     await page.setContent(html);
     await page.evaluate(dicts=>{
       window.lang='de'; window.dicts=dicts;
-      window.BBUI={components:{i18n:{getLanguage:()=>lang,t:(key,params={})=>{
+      window.BBUI={core:{canBrowseArchives:()=>true},components:{i18n:{getLanguage:()=>lang,t:(key,params={})=>{
         const text=key.split('.').reduce((value,part)=>value?.[part],dicts[lang]);
         return typeof text==='string'?text.replace(/\{(\w+)\}/g,(_,key)=>params[key]??''):key;
       }}}};

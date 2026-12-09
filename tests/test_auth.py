@@ -550,14 +550,44 @@ def test_direct_api_authorization_rejects_missing_credentials():
     assert errors[0][0:2] == (401, "unauthorized")
 
 
-def test_direct_api_authorization_accepts_viewer_session():
-    h = _make_handler()
+@pytest.mark.parametrize("signed_in_accounts", ["viewer", "operator", "admin"], indirect=True)
+def test_archive_access_role_matrix(signed_in_accounts):
+    h, _, _ = signed_in_accounts
     h.command = "GET"
-    h._auth_store_failure = lambda: ""
-    h._is_api_authorized = lambda: True
-    h._get_current_role = lambda: "viewer"
+    errors = []
+    h._send_api_error = lambda status, code, message, *, request_id: errors.append((status, code))
+    for path in ("/api/repositories", "/api/repositories/archives", "/api/restore/archives",
+                 "/api/restore/repo-stats", "/api/restore-tests", "/api/restore-tests/running"):
+        assert h._authorize_api_request(path, "req-overview") is True
+    allowed = h._get_current_role() != "viewer"
+    for path in ("/api/repositories/browse", "/api/repositories/archive-files", "/api/restore/files",
+                 "/api/restore/download-check", "/api/restore/download", "/api/restore/target-dirs",
+                 "/api/restore/runs", "/api/restore/state", "/api/restore/history", "/api/restore/history/detail"):
+        errors.clear()
+        assert h._authorize_api_request(path, "req-content") is allowed
+        assert errors == ([] if allowed else [(403, "forbidden")])
+    h.command = "DELETE"
+    h.headers.update(Host="bbui.test", Origin="http://bbui.test")
+    assert h._authorize_api_request("/api/repositories/archive", "req-delete") is (h._get_current_role() == "admin")
 
-    assert h._authorize_api_request("/api/restore/download", "req-download") is True
+
+@pytest.mark.parametrize("signed_in_accounts", ["viewer"], indirect=True)
+def test_viewer_rejected_before_archive_handlers(signed_in_accounts):
+    h, _, _ = signed_in_accounts
+    h.command = "GET"
+    errors = []
+    h._send_api_error = lambda status, code, message, *, request_id: errors.append((status, code))
+    for path, handler in (
+        ("/api/repositories/archive-files", "_get_repository_archive_files"),
+        ("/api/restore/files", "_get_restore_files"),
+        ("/api/restore/download-check", "_get_restore_download_check"),
+        ("/api/restore/download", "_handle_restore_download"),
+    ):
+        h.path = path + "?archive=example"
+        setattr(h, handler, lambda *_: pytest.fail("content handler called for viewer"))
+        errors.clear()
+        h.do_GET()
+        assert errors == [(403, "forbidden")]
 
 
 def test_is_api_authorized_accepts_header_token_when_ui_session_not_required():

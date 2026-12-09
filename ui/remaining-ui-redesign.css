@@ -1891,3 +1891,17 @@
 .storage-overview-health .storage-maintenance-card.status-idle .storage-maintenance-copy > strong { color: var(--ui-color-text-muted); }
 .storage-overview-details .storage-repository-detail-item strong { font-size: var(--ui-font-size-sm); }
 .storage-overview-details .storage-repository-detail-item + .storage-repository-detail-item { padding-top: 12px; }
+
+/* Metadata-only archive list for viewers. */
+.storage-repository-card .storage-archive-layout.is-read-only {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.storage-archive-layout.is-read-only .storage-archive-row {
+  cursor: default;
+  background: var(--ui-color-surface);
+}
+@media (min-width: 700px) {
+  .storage-archive-layout.is-read-only .storage-archive-row { grid-template-columns: .5rem minmax(0, 1fr) auto; }
+  .storage-archive-layout.is-read-only .storage-archive-row time { grid-column: 3; grid-row: 1; }
+}

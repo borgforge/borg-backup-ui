@@ -741,7 +741,7 @@ function updateStorageArchivePagination(preserveAnchor = false) {
   });
 }
 
-/** Render paged archives with controls at both ends beside a reserved browser pane. */
+/** Render paged metadata for all roles and a file browser for operators and administrators. */
 function renderStorageRepositoryArchives(repo) {
   const key = storageRepositoryKey(repo);
   const cache = storageState.archiveCache[key];
@@ -749,23 +749,26 @@ function renderStorageRepositoryArchives(repo) {
   if (cache.error) return `<div class="status-message error">${escHtml(cache.error)}</div>`;
   const archives = Array.isArray(cache.data?.archives) ? cache.data.archives : [];
   if (!archives.length) return `<div class="storage-repository-empty-state"><p>${storageT('storage.repositoryNoArchives')}</p></div>`;
-  const browser = storageState.archiveBrowser.repositoryKey === key ? storageState.archiveBrowser : null;
+  const canBrowse = window.BBUI.core?.canBrowseArchives?.() === true;
+  const browser = canBrowse && storageState.archiveBrowser.repositoryKey === key ? storageState.archiveBrowser : null;
   const ranges = storageState.archiveRanges[key] || [{start:0, end:archives.length}];
   const page = Math.max(0, Math.min(Number(storageState.archivePages[key] || 0), ranges.length - 1));
-  const canDelete = cache.data.can_delete === true && !!cache.data.repository_id;
+  const canDelete = canBrowse && cache.data.can_delete === true && !!cache.data.repository_id;
   return `<div class="storage-archive-toolbar"><strong>${storageCount(storageRepositoryArchiveCount(repo) ?? archives.length, 'storage.archiveCountOne', 'storage.archiveCountMany')}</strong><span class="storage-archive-toolbar-actions">${browser?.archive ? `<button type="button" class="btn btn-secondary btn-sm" data-storage-action="toggle-archive-list" aria-expanded="${!browser.listCollapsed}">${escHtml(storageT(browser.listCollapsed ? 'storage.showArchiveList' : 'storage.hideArchiveList'))}</button>` : ''}<button class="btn btn-secondary btn-sm" data-storage-action="refresh-repository-archives" data-repository-key="${escHtml(key)}">${storageT('storage.refresh')}</button></span></div>
-    <p class="storage-archive-intro">${escHtml(storageT('storage.repositoryArchiveBrowseHint'))}</p>
-    <div class="storage-archive-layout ${browser?.archive ? 'has-browser' : ''} ${browser?.listCollapsed ? 'is-list-collapsed' : ''}">
+    <p class="storage-archive-intro">${escHtml(storageT(canBrowse ? 'storage.repositoryArchiveBrowseHint' : 'storage.repositoryArchiveReadOnlyHint'))}</p>
+    <div class="storage-archive-layout ${canBrowse ? '' : 'is-read-only'} ${browser?.archive ? 'has-browser' : ''} ${browser?.listCollapsed ? 'is-list-collapsed' : ''}">
       <div class="storage-archive-column" data-archive-repository-key="${escHtml(key)}"${browser?.listCollapsed ? ' hidden' : ''}>
       ${renderStorageArchivePagination(page, ranges, archives.length, 'top')}
       <div class="storage-archive-list ${canDelete ? 'can-delete' : ''}"><header><span></span><strong>${storageT('storage.repositoryArchiveName')}</strong><strong>${storageT('storage.repositoryArchiveCreated')}</strong><span></span></header>${archives.map((archive) => {
         const name = String(archive.name || '');
         const selected = !!browser && name === browser.archive;
-        return `<div class="storage-archive-entry"><button type="button" class="storage-archive-row ${selected ? 'is-selected' : ''}" data-storage-action="open-repository-archive" data-repository-key="${escHtml(key)}" data-archive="${escHtml(name)}" ${selected ? 'aria-current="true"' : ''}><span class="storage-archive-dot"></span><span><strong title="${escHtml(name)}">${escHtml(name || '—')}</strong></span><time>${escHtml(storageFormatDateTime(archive.start))}</time><span class="storage-archive-open" aria-hidden="true">›</span></button>${canDelete && archive.id ? `<button type="button" class="storage-archive-delete" data-storage-action="delete-repository-archive" data-repository-key="${escHtml(key)}" data-archive="${escHtml(name)}" title="${escHtml(storageT('storage.archiveDelete'))}" aria-label="${escHtml(storageT('storage.archiveDeleteLabel', { name }))}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg></button>` : ''}</div>`;
+        const metadata = `<span class="storage-archive-dot"></span><span><strong title="${escHtml(name)}">${escHtml(name || '—')}</strong></span><time>${escHtml(storageFormatDateTime(archive.start))}</time>`;
+        if (!canBrowse) return `<div class="storage-archive-entry"><div class="storage-archive-row">${metadata}</div></div>`;
+        return `<div class="storage-archive-entry"><button type="button" class="storage-archive-row ${selected ? 'is-selected' : ''}" data-storage-action="open-repository-archive" data-repository-key="${escHtml(key)}" data-archive="${escHtml(name)}" ${selected ? 'aria-current="true"' : ''}>${metadata}<span class="storage-archive-open" aria-hidden="true">›</span></button>${canDelete && archive.id ? `<button type="button" class="storage-archive-delete" data-storage-action="delete-repository-archive" data-repository-key="${escHtml(key)}" data-archive="${escHtml(name)}" title="${escHtml(storageT('storage.archiveDelete'))}" aria-label="${escHtml(storageT('storage.archiveDeleteLabel', { name }))}"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/></svg></button>` : ''}</div>`;
       }).join('')}</div>
       ${renderStorageArchivePagination(page, ranges, archives.length, 'bottom')}
       </div>
-      ${browser?.archive ? renderStorageArchiveBrowser(browser) : `<section class="storage-archive-browser storage-archive-browser-placeholder"><div class="storage-archive-browser-state">${escHtml(storageT('storage.repositoryArchiveBrowseHint'))}</div></section>`}
+      ${!canBrowse ? '' : browser?.archive ? renderStorageArchiveBrowser(browser) : `<section class="storage-archive-browser storage-archive-browser-placeholder"><div class="storage-archive-browser-state">${escHtml(storageT('storage.repositoryArchiveBrowseHint'))}</div></section>`}
     </div>
     ${storageRepositoryArchiveCount(repo) > archives.length ? `<small>${escHtml(storageT('storage.archiveListLimited', { count: archives.length, total: storageRepositoryArchiveCount(repo) }))}</small>` : ''}`;
 }
@@ -1038,6 +1041,7 @@ function onStorageArchivePathSubmit(event) {
 
 /** Navigate read-only archive contents. Each navigation ignores superseded async responses. */
 async function loadRepositoryArchiveFiles(repositoryKey, archive, path = '') {
+  if (!window.BBUI.core?.canBrowseArchives?.()) return;
   const key = String(repositoryKey || '').trim();
   const archiveName = String(archive || '');
   const archivePath = String(path || '').replace(/^\/+|\/+$/g, '');

@@ -779,14 +779,15 @@ class BackupUIHandler(BaseHTTPRequestHandler):
             or p.startswith("/api/job-groups")
             or p.startswith("/api/schedules")
             or p.startswith("/api/storage")
-            or p.startswith("/api/repositories")
+            or p in {"/api/repositories", "/api/repositories/archives"}
             or p.startswith("/api/notification-profiles")
             or p.startswith("/api/history")
-            or p.startswith("/api/restore")
+            or p in {"/api/restore/archives", "/api/restore/repo-stats"}
+            or p == "/api/restore-tests"
+            or p.startswith("/api/restore-tests/")
             or p.startswith("/api/reports")
             or p.startswith("/api/settings/basic")
             or p.startswith("/api/help")
-            or p == "/api/restore-tests/plan"
         ):
             return "viewer"
 
@@ -798,6 +799,21 @@ class BackupUIHandler(BaseHTTPRequestHandler):
             "/api/auth/logout-all-sessions",
         }:
             return "viewer"
+
+        # Browsing, downloads and restore details can expose file names and paths.
+        if m == "GET" and p in {
+            "/api/repositories/browse",
+            "/api/repositories/archive-files",
+            "/api/restore/files",
+            "/api/restore/download-check",
+            "/api/restore/download",
+            "/api/restore/target-dirs",
+            "/api/restore/runs",
+            "/api/restore/state",
+            "/api/restore/history",
+            "/api/restore/history/detail",
+        }:
+            return "operator"
 
         # Operator actions (run/test/restore)
         if p in {
