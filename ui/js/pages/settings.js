@@ -3638,17 +3638,6 @@ function settingsTransferJobStatusLabel(row) {
   return conflict || settingsT('transfer.unknown');
 }
 
-function settingsTransferPassphraseStatusLabel(row) {
-  const status = String(row?.passphrase?.status || 'unknown');
-  return ({
-    present_match: settingsT('transfer.passphraseIncluded'),
-    present_mismatch: settingsT('transfer.passphraseIncluded'),
-    present: settingsT('transfer.passphraseIncluded'),
-    missing: settingsT('transfer.missing'),
-    unknown: settingsT('transfer.unknown'),
-  })[status] || settingsT('transfer.unknown');
-}
-
 function settingsTransferJobSubline(row) {
   const location = String(row?.location || '').trim();
   const prefix = String(row?.archive_prefix || '').trim();
@@ -3697,12 +3686,48 @@ function settingsTransferRepositoryName(row) {
   return String(repo.display_name || repo.repository_name || row?.repository_key || '').trim() || settingsT('transfer.unknown');
 }
 
-/** Return the proposed local file only for a credential included in this import. */
-function settingsTransferPassphraseTarget(row, scope, rowModes) {
-  if (!settingsTransferScopeIncludesPassphrases(scope) || !row?.passphrase?.bundle?.exists) return '';
-  const mode = rowModes?.[row.job_key] || 'skip';
-  if (settingsTransferScopeIncludesJobs(scope) && row.conflict === 'exists' && mode === 'skip') return '';
-  return row.passphrase.target_path || '';
+/** Group jobs by repository so that shared passphrase files appear only once. */
+function settingsTransferPassphraseGroups(rows) {
+  const groups = new Map();
+  for (const row of rows) {
+    const key = row.repository_key || row.job_key;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(row);
+  }
+  return [...groups.values()];
+}
+
+/** Describe the credential action for the selected jobs without implying a job overwrite replaces a file. */
+function settingsTransferPassphraseAction(rows, scope, modes) {
+  const file = rows[0].passphrase || {};
+  if (file.package !== 'included') return 'skip';
+  if (scope === 'passphrases_only' && !file.repository_exists) return 'noRepository';
+  if (scope === 'all' && rows.every(row => row.conflict === 'exists' && (modes[row.job_key] || 'skip') === 'skip')) return 'skip';
+  if (file.custom_path || !file.target_path) return 'skip';
+  return file.status === 'missing' ? 'create' : 'keep';
+}
+
+/** Render package evidence and the local state separately, without file contents or hashes. */
+function renderJobPassphrases(groups, decision = null) {
+  const label = key => escHtml(settingsT(`transfer.fileCheck.${key}`));
+  return groups.map(rows => {
+    const row = rows[0];
+    const file = row.passphrase || {};
+    const jobs = rows.map(job => [job.name || job.job_key, job.location].filter(Boolean).join(' · ')).join(', ');
+    const title = settingsTransferRepositoryName(row);
+    const status = file.status === 'present' ? 'exists' : file.status || 'unchecked';
+    const local = status === 'unknown' ? 'unchecked' : status;
+    const action = decision ? settingsTransferPassphraseAction(rows, decision.scope, decision.rowModes) : '';
+    const tone = local === 'present_match' ? 'success' : local === 'present_mismatch' ? 'warning' : 'neutral';
+    return `<div class="job-passphrase-row">
+      <span class="job-passphrase-repo"><strong>${escHtml(title)}</strong>
+        <small>${escHtml(settingsT('transfer.linkedImportJobs', { jobs }))}</small></span>
+      <span><small>${label('package')}</small>${label(file.package || 'unchecked')}</span>
+      <span><small>${label('local')}</small><span class="ui-badge ui-badge--${tone}">${label(local)}</span></span>
+      ${action ? `<span><small>${label('action')}</small><strong>${label(action)}</strong></span>` : ''}
+      ${file.target_path ? `<div class="job-passphrase-path"><small>${label(file.custom_path ? 'customPath' : 'target')}</small> <code>${escHtml(file.target_path)}</code></div>` : ''}
+    </div>`;
+  }).join('');
 }
 
 function settingsTransferPlannedActionLines(row, scope, rowModes) {
@@ -3723,11 +3748,6 @@ function settingsTransferPlannedActionLines(row, scope, rowModes) {
     }
   } else {
     lines.push(settingsT('transfer.planJobUnchanged', { job: jobName }));
-  }
-
-  const path = settingsTransferPassphraseTarget(row, scope, rowModes);
-  if (path) {
-    lines.push(settingsT(row.passphrase.local ? 'transfer.planPassphraseKeep' : 'transfer.planPassphraseCreate', { path }));
   }
 
   return lines;
@@ -3760,6 +3780,7 @@ function renderSettingsTransferFileSummary(preview, fileName) {
     <strong>${escHtml(fileName || settingsT('transfer.file'))}</strong>
     <span>${settingsT('transfer.importPackageSummary', {
       jobs: Number(preview?.job_count || settingsTransferImportableJobRows(preview).length || 0),
+      repositories: new Set((preview?.jobs || []).map(row => row.repository_key).filter(Boolean)).size,
       passphrases: Number(preview?.passphrase_count || 0),
     })}</span>
   </div>`;
@@ -3800,11 +3821,15 @@ function renderSettingsTransferKindStep(preview, fileName) {
 
 function renderSettingsTransferSelectAndActionStep(preview, rows, fileName, kind = 'selective') {
   const complete = String(kind || '') === 'complete';
-  const selectedRows = complete ? rows : [];
-  const existingCount = (complete ? selectedRows : rows).filter((row) => String(row?.conflict || '') === 'exists').length;
+  const existingCount = rows.filter((row) => String(row?.conflict || '') === 'exists').length;
   return `
     ${renderSettingsTransferStepHeader(2, settingsT('transfer.importStepSelectTitle'), settingsT(complete ? 'transfer.importStepCompleteActionText' : 'transfer.importStepSelectText'), 3)}
     ${renderSettingsTransferFileSummary(preview, fileName)}
+    <div class="job-import-views" role="group" aria-label="${escHtml(settingsT('transfer.importContent'))}">
+      <button type="button" data-import-view="jobs" aria-pressed="true" aria-controls="job-import-jobs">${settingsT('transfer.jobsView')}</button>
+      <button type="button" data-import-view="passphrases" aria-pressed="false" aria-controls="job-import-passphrases">${settingsT('transfer.passphrasesView')}</button>
+    </div>
+    <div id="job-import-jobs">
     ${complete ? `
       <div class="settings-transfer-info-box">
         <strong>${settingsT('transfer.importKindComplete')}</strong>
@@ -3815,23 +3840,27 @@ function renderSettingsTransferSelectAndActionStep(preview, rows, fileName, kind
         <input class="form-input" type="search" placeholder="${escHtml(settingsT('transfer.jobSearchPlaceholder'))}" data-jobs-secure-search>
         <span id="jobs-secure-selection-count" class="settings-transfer-chip">${settingsT('transfer.selectedJobsCount', { count: 0 })}</span>
       </div>
+    `}
       <div class="settings-transfer-job-list">
         ${rows.map((row) => {
           const jobKey = String(row?.job_key || '').trim();
           return `<label class="settings-transfer-job-card" data-jobs-secure-row-card data-filter-text="${escHtml(`${row?.name || ''} ${settingsTransferJobSubline(row)} ${settingsTransferJobStatusLabel(row)}`.toLowerCase())}">
-            <input type="checkbox" data-jobs-secure-row-select="${escHtml(jobKey)}">
+            <input type="checkbox" data-jobs-secure-row-select="${escHtml(jobKey)}" ${complete ? 'checked disabled' : ''}>
             <span class="settings-transfer-job-card-main">
               <strong>${escHtml(row?.name || jobKey)}</strong>
               <small>${escHtml(settingsTransferJobSubline(row))}</small>
             </span>
             <span class="settings-transfer-job-badges">
               <span class="settings-transfer-chip">${escHtml(settingsTransferJobStatusLabel(row))}</span>
-              <span class="settings-transfer-chip">${escHtml(settingsTransferPassphraseStatusLabel(row))}</span>
             </span>
           </label>`;
         }).join('')}
       </div>
-    `}
+    </div>
+    <div id="job-import-passphrases" hidden>
+      <p>${settingsT('transfer.passphraseViewHint')}</p>
+      <div class="settings-transfer-job-list">${renderJobPassphrases(settingsTransferPassphraseGroups(rows))}</div>
+    </div>
     <div class="settings-transfer-scope-grid">
       <label class="settings-transfer-scope-card settings-transfer-scope-card-primary">
         <input type="radio" name="jobs-secure-scope" value="all" checked>
@@ -3847,7 +3876,7 @@ function renderSettingsTransferSelectAndActionStep(preview, rows, fileName, kind
         <span><strong>${settingsT('transfer.importScopePassphrasesOnly')}</strong><small>${settingsT('transfer.importScopePassphrasesOnlyHelp')}</small></span>
       </label>
     </div>
-    <div class="settings-transfer-action-list">
+    <div class="settings-transfer-action-list" data-job-import-actions>
       <div class="settings-transfer-job-picker-title">${settingsT('transfer.jobImportMode')}</div>
       ${existingCount ? `
         <div class="settings-transfer-segmented" data-jobs-secure-global-mode-wrap>
@@ -3877,7 +3906,6 @@ function renderSettingsTransferJobSelectionStep(preview, rows, fileName, step = 
           </span>
           <span class="settings-transfer-job-badges">
             <span class="settings-transfer-chip">${escHtml(settingsTransferJobStatusLabel(row))}</span>
-            <span class="settings-transfer-chip">${escHtml(settingsTransferPassphraseStatusLabel(row))}</span>
           </span>
         </label>`;
       }).join('')}
@@ -3959,18 +3987,21 @@ function renderSettingsTransferConfirmStep(preview, selectedRows, fileName, deci
   const newCount = selectedRows.length - existingCount;
   const overwriteCount = selectedRows.filter((row) => String(row?.conflict || '') === 'exists' && String(rowModes[String(row?.job_key || '').trim()] || 'skip') === 'overwrite').length;
   const renameCount = selectedRows.filter((row) => String(row?.conflict || '') === 'exists' && String(rowModes[String(row?.job_key || '').trim()] || 'skip') === 'rename').length;
-  const passphraseCount = new Set(selectedRows.map(row => settingsTransferPassphraseTarget(row, scope, rowModes)).filter(Boolean)).size;
+  const includeJobs = settingsTransferScopeIncludesJobs(scope);
+  const groups = settingsTransferScopeIncludesPassphrases(scope) ? settingsTransferPassphraseGroups(selectedRows) : [];
+  const passphraseCount = groups.filter(rows => rows[0].passphrase?.package === 'included').length;
   return `
     ${renderSettingsTransferStepHeader(3, settingsT('transfer.importStepConfirmTitle'), settingsT('transfer.importStepConfirmText'), 3)}
     ${renderSettingsTransferFileSummary(preview, fileName)}
     <div class="settings-transfer-review-stats settings-transfer-review-stats-two">
       <div class="settings-transfer-stat-card state-info"><span>${settingsT('transfer.selectedJobs')}</span><strong>${selectedRows.length}</strong><small>${settingsT('transfer.importReviewJobsDetail', { selected: selectedRows.length, existing: existingCount, new: newCount })}</small></div>
-      <div class="settings-transfer-stat-card state-warning"><span>${settingsT('transfer.passphrase')}</span><strong>${passphraseCount}</strong><small>${settingsT('transfer.importReviewPassphrases')}</small></div>
+      ${groups.length ? `<div class="settings-transfer-stat-card state-info"><span>${settingsT('transfer.passphrasesView')}</span><strong>${passphraseCount}</strong><small>${settingsT('transfer.selectedPassphraseFiles')}</small></div>` : ''}
     </div>
     <div class="settings-transfer-info-box">
       <strong>${settingsT('transfer.importReviewNoBorgKeysTitle')}</strong>
       <span>${settingsT('transfer.importReviewNoBorgKeysText')}</span>
     </div>
+    ${includeJobs ? `<h4 class="job-import-heading">${settingsT('transfer.jobsView')}</h4>
     <div class="settings-transfer-plan-list">
       ${selectedRows.map((row) => {
         const jobKey = String(row?.job_key || '').trim();
@@ -3984,8 +4015,10 @@ function renderSettingsTransferConfirmStep(preview, selectedRows, fileName, deci
           <ul>${lines.map((line) => `<li>${escHtml(line)}</li>`).join('')}</ul>
         </div>`;
       }).join('')}
-    </div>
-    ${(overwriteCount || renameCount) ? `
+    </div>` : ''}
+    ${groups.length ? `<h4 class="job-import-heading">${settingsT('transfer.passphrasesView')}</h4>
+      <div class="job-passphrase-plan">${renderJobPassphrases(groups, { scope, rowModes })}</div>` : ''}
+    ${includeJobs && (overwriteCount || renameCount) ? `
       <label class="settings-transfer-confirm-check">
         <input type="checkbox" data-settings-transfer-confirm-overwrite>
         <span>${settingsT('transfer.importOverwriteAck')}</span>
@@ -4051,6 +4084,17 @@ async function settingsTransferRunSecureJobsWizard(preview, importableRows, file
     html: renderSettingsTransferSelectAndActionStep(preview, importableRows, fileName, importKind),
     confirmText: settingsT('transfer.continue'),
     onOpen: ({ modal, okBtn, addCleanup }) => {
+      const views = modal.querySelectorAll('[data-import-view]');
+      const switchView = event => {
+        const view = event.currentTarget.dataset.importView;
+        views.forEach(button => {
+          const active = button.dataset.importView === view;
+          button.setAttribute('aria-pressed', String(active));
+          modal.querySelector('#' + button.getAttribute('aria-controls')).hidden = !active;
+        });
+      };
+      views.forEach(button => button.addEventListener('click', switchView));
+      addCleanup(() => views.forEach(button => button.removeEventListener('click', switchView)));
       const searchEl = modal.querySelector('[data-jobs-secure-search]');
       const updateRows = () => {
         const q = String(searchEl?.value || '').trim().toLowerCase();
@@ -4062,6 +4106,8 @@ async function settingsTransferRunSecureJobsWizard(preview, importableRows, file
         const count = importKind === 'complete'
           ? importableRows.length
           : modal.querySelectorAll('[data-jobs-secure-row-select]:checked').length;
+        const scope = modal.querySelector('[name="jobs-secure-scope"]:checked')?.value;
+        modal.querySelector('[data-job-import-actions]').classList.toggle('hidden', scope === 'passphrases_only');
         const counter = modal.querySelector('#jobs-secure-selection-count');
         if (counter) counter.textContent = settingsT('transfer.selectedJobsCount', { count });
         okBtn.disabled = count < 1;

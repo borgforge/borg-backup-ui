@@ -1407,3 +1407,48 @@
   .profile-check-cell .ui-badge::before { display: none; }
   .profile-check-path span { display: block; }
 }
+
+/* Encrypted job import: one file check per repository. */
+.job-import-views {
+  display: flex;
+  margin: 12px 0;
+  border-bottom: 1px solid var(--ui-color-border);
+}
+.job-import-views button {
+  padding: 8px 14px;
+  background: transparent;
+  color: var(--ui-color-text);
+  border: 0;
+  border-bottom: 3px solid transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.job-import-views button[aria-pressed="true"] { color: var(--accent); border-bottom-color: currentColor; font-weight: 600; }
+.job-import-heading { margin: 16px 0 8px; }
+.job-passphrase-plan { display: grid; gap: 8px; }
+.job-passphrase-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+  padding: 12px;
+  border: 1px solid var(--ui-color-border);
+  border-radius: var(--ui-radius-md);
+  color: var(--ui-color-text);
+  background: var(--ui-color-surface);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.job-passphrase-plan .job-passphrase-row { grid-template-columns: minmax(0, 1.6fr) repeat(3, minmax(0, 1fr)); }
+.job-passphrase-row > span { display: grid; align-content: start; justify-items: start; gap: 3px; min-width: 0; }
+.job-passphrase-row small { font-size: 12px; color: var(--ui-color-text-muted); }
+.job-passphrase-row .ui-badge { white-space: normal; max-width: 100%; }
+.job-passphrase-path { grid-column: 1 / -1; min-width: 0; }
+.job-passphrase-path code { font-size: 12px; white-space: normal; }
+@media (max-width: 720px) {
+  .job-passphrase-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .job-passphrase-plan .job-passphrase-row { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .job-passphrase-repo { grid-column: 1 / -1; }
+  .job-passphrase-path small { display: block; }
+  .job-passphrase-row .ui-badge { padding: 2px 4px; }
+  .job-passphrase-row .ui-badge::before { display: none; }
+}

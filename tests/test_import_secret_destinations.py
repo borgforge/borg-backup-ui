@@ -9,7 +9,7 @@ import pytest
 
 from test_settings_transfer_repository_model import _canonical_source
 import settings_transfer_api as transfer
-from repositories_api import read_repository_store
+from repositories_api import read_repository_store, write_repository_store
 from storage_objects_api import replace_all_profile_storages
 
 PASSWORD = "synthetic-import-test"
@@ -101,6 +101,54 @@ def jobs(tmp_path):
     return transfer.export_jobs_bundle_encrypted(config, PASSWORD)["payload_b64"]
 
 
+def test_job_preview_uses_configured_local_reference_without_opening_it(tmp_path, monkeypatch):
+    config, secret = _canonical_source(tmp_path / "source")
+    custom = secret.rename(secret.with_name(".borg-passphrase-legacy"))
+    store = read_repository_store(config)
+    store["repositories"][0]["passphrase_ref"] = str(custom)
+    write_repository_store(config, store)
+    payload = transfer.export_jobs_bundle_encrypted(config, PASSWORD)["payload_b64"]
+    monkeypatch.setattr(transfer, "_read_import_secret", lambda path: pytest.fail("unexpected file read"))
+    row = transfer.preview_jobs_bundle_encrypted(config, PASSWORD, payload)["jobs"][0]
+    assert row["conflict"] == "exists"
+    check = row["passphrase"]
+    assert check["package"] == "included" and check["status"] == "exists"
+    assert check["custom_path"] and check["target_path"] == str(custom)
+    assert check["local"] is None
+    custom.unlink()
+    assert transfer.preview_jobs_bundle_encrypted(config, PASSWORD, payload)["jobs"][0]["passphrase"]["status"] == "missing"
+
+
+@pytest.mark.parametrize("record,expected", [(None, "omitted"), ({"content_b64": "!"}, "invalid")])
+def test_job_preview_checks_payload_independently_of_metadata(tmp_path, monkeypatch, record, expected):
+    config, _ = _canonical_source(tmp_path / "source")
+    payload = transfer.export_jobs_bundle_encrypted(config, PASSWORD)["payload_b64"]
+    decode = transfer._decode_encrypted_json_payload
+
+    def change_file(plaintext):
+        data = decode(plaintext)
+        data["passphrase_files"] = {} if record is None else {"repo_appdata": record}
+        return data
+
+    monkeypatch.setattr(transfer, "_decode_encrypted_json_payload", change_file)
+    preview = transfer.preview_jobs_bundle_encrypted(config, PASSWORD, payload)
+    assert preview["passphrase_count"] == 0
+    check = preview["jobs"][0]["passphrase"]
+    assert check["package"] == expected and check["status"] == "present"
+
+
+def test_job_preview_compares_managed_file_to_package(tmp_path, jobs):
+    config = _config(tmp_path / "target")
+    target = tmp_path / "target/secrets/.borg-passphrase-repo_appdata"
+    for content, expected in [(None, "missing"), (b"secret\n", "present_match"), (b"other", "present_mismatch")]:
+        if content:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content)
+        check = transfer.preview_jobs_bundle_encrypted(config, PASSWORD, jobs)["jobs"][0]["passphrase"]
+        assert check["target_path"] == str(target) and check["package"] == "included"
+        assert check["status"] == expected
+
+
 def test_jobs_use_local_passphrase_and_preserve_conflict(tmp_path, jobs):
     root = tmp_path / "target"
     config = _config(root)
@@ -172,6 +220,8 @@ def test_shared_repository_import_follows_applied_jobs(tmp_path):
     (directory / (job["job_id"] + ".json")).write_text(json.dumps(job))
     both = transfer.export_jobs_bundle_encrypted(source, PASSWORD)["payload_b64"]
     preview = transfer.preview_jobs_bundle_encrypted(config, PASSWORD, both)
+    assert len(preview["jobs"]) == 2 and preview["passphrase_count"] == 1
+    assert all(row["passphrase"]["package"] == "included" for row in preview["jobs"])
     target = root / "secrets/.borg-passphrase-repo_appdata"
     assert all(row["passphrase"]["target_path"] == str(target) for row in preview["jobs"])
     assert all(row["passphrase"]["local"] is None for row in preview["jobs"])

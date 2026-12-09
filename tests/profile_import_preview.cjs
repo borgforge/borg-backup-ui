@@ -57,6 +57,74 @@ const { chromium } = require('playwright');
       await page.locator('[data-settings-transfer-confirm-overwrite]').check();
       await ok.click();
       assert.deepEqual(await page.evaluate(() => window.result), {scope: 'profiles_secrets', mode: 'overwrite'});
+      await page.evaluate(() => {
+        document.documentElement.dataset.theme = 'light';
+        const first = {job_key: 'a', name: 'Appdata', location: 'local', archive_prefix: 'appdata-backup',
+          repository_key: 'local', repository: {display_name: 'Appdata Lokal'}, conflict: 'exists',
+          passphrase: {package: 'included', custom_path: true, repository_exists: true,
+            target_path: '/boot/config/borg-backup/secrets/.borg-passphrase-appdata', status: 'exists'}};
+        const jobs = [first, {...first, job_key: 'b', name: 'Dokumente', archive_prefix: 'docs-backup'},
+          {...first, job_key: 'c', location: 'usb', repository_key: 'usb', repository: {display_name: 'Appdata USB'},
+            passphrase: {package: 'included', repository_exists: true,
+              target_path: '/boot/config/borg-backup/secrets/.borg-passphrase-usb', status: 'present_match'}}];
+        window.openJobs = () => {
+          window.jobResult = settingsTransferRunSecureJobsWizard({jobs, job_count: 3, passphrase_count: 2}, jobs, 'backup.jobs.enc');
+        };
+        window.openJobs();
+      });
+      await ok.click();
+      const choices = page.locator('[data-jobs-secure-row-select]');
+      await choices.first().waitFor();
+      assert.equal(await choices.count(), 3);
+      assert.equal(await ok.isDisabled(), true);
+      await choices.first().check();
+      const capture = async name => {
+        if (process.env.BBUI_SCREENSHOT_DIR) {
+          await page.locator('#settings-dialog-modal .modal').first().screenshot({path: `${process.env.BBUI_SCREENSHOT_DIR}/${name}-${language}.png`, timeout: 2500});
+        }
+      };
+      await capture('jobs');
+      const search = page.locator('[data-jobs-secure-search]');
+      await search.fill('appdata');
+      await page.locator('[data-import-view=passphrases]').click();
+      assert(await choices.first().isHidden());
+      const files = page.locator('.job-passphrase-row');
+      assert.equal(await files.count(), 2);
+      const shared = await files.first().innerText();
+      for (const value of ['Appdata', 'Dokumente', labels.included, labels.exists, labels.customPath, '.borg-passphrase-appdata']) {
+        assert(shared.includes(value), value);
+      }
+      assert((await files.last().innerText()).includes(labels.present_match));
+      assert(await page.locator('.modal-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+      await capture('passphrases');
+      await page.locator('[data-import-view=jobs]').click();
+      assert(await choices.first().isChecked());
+      assert.equal(await search.inputValue(), 'appdata');
+      await page.locator('[name=jobs-secure-global-mode][value=overwrite] + span').click();
+      await page.locator('[name=jobs-secure-scope][value=passphrases_only]').check();
+      assert(await page.locator('[data-job-import-actions]').isHidden());
+      await ok.click();
+      await page.locator('.job-passphrase-plan').waitFor();
+      assert.equal(await files.count(), 1);
+      assert((await files.first().innerText()).includes(labels.skip));
+      assert.equal(await page.locator('[data-settings-transfer-confirm-overwrite]').count(), 0);
+      await ok.click();
+      assert.deepEqual(await page.evaluate(async () => (await window.jobResult).selectedJobs), ['a']);
+      await page.evaluate(() => window.openJobs());
+      await page.locator('[name=jobs-secure-kind][value=complete]').check();
+      await ok.click();
+      await choices.first().waitFor();
+      assert.equal(await page.locator('[data-jobs-secure-row-select]:checked:disabled').count(), 3);
+      await page.locator('[name=jobs-secure-global-mode][value=overwrite] + span').click();
+      await ok.click();
+      await page.locator('.job-passphrase-plan').waitFor();
+      assert.equal(await files.count(), 2);
+      assert.equal(await page.locator('.settings-transfer-plan-row').count(), 3);
+      assert((await files.last().innerText()).includes(labels.keep));
+      assert(await ok.isDisabled());
+      await page.locator('[data-settings-transfer-confirm-overwrite]').check();
+      await ok.click();
+      assert.deepEqual(await page.evaluate(async () => (await window.jobResult).selectedJobs), ['a', 'b', 'c']);
       assert.deepEqual(errors, []);
       await page.close();
     }
