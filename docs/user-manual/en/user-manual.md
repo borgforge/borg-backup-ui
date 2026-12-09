@@ -157,6 +157,8 @@ For a deliberate external Python 3.10-3.14 test, an administrator can start the 
 6. Select and confirm a concrete main directory for logs, status, and restore data.
 7. Start with non-critical test data, run the first backup manually, and verify a restore into a separate test target.
 
+Only administrators see the setup wizard and setup actions on the dashboard. Viewers and operators can use the dashboard without access to setup.
+
 > **Warning:** A written backup is not yet proof that recovery works. Do not rely on the setup until a manual restore and a restore test have succeeded.
 
 The main directory may live below an Unraid share, pool, array disk, Unassigned Devices mount, or remote mount. During startup Borg Backup UI waits for the actual backing mount before migrations, the scheduler, or status workers write to it. If no main directory is configured yet or its mount is unavailable, only the functions needed for setup and diagnostics remain active; the application does not create misleading runtime directories on the root filesystem.
