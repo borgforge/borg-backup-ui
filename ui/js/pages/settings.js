@@ -2745,12 +2745,13 @@ function renderSettingsUsers() {
           ${currentRole === 'admin' ? `<button class="btn btn-secondary btn-sm" data-settings-action="user-logout-all-sessions">${settingsT('users.logoutAll')}</button>` : ''}
         </div>
       </div>
-      <div style="display:grid;grid-template-columns:2fr 1.2fr 1fr auto;gap:8px;align-items:end">
-        <div class="form-group"><label class="form-label form-label-required">${formLabelHtml(settingsT('users.username'), true)}</label><input id="user-new-name" class="form-input" type="text" placeholder="newuser"></div>
-        <div class="form-group"><label class="form-label">${settingsT('users.role')}</label><select id="user-new-role" class="form-select"><option value="viewer">viewer</option><option value="operator">operator</option><option value="admin">admin</option></select></div>
-        <div class="form-group"><label class="form-label form-label-required">${formLabelHtml(settingsT('users.password'), true)}</label><input id="user-new-password" class="form-input" type="password" placeholder="${settingsT('users.passwordMin')}"></div>
+      <div id="user-create-fields" oninput="clearUserCreationError()" style="display:grid;grid-template-columns:2fr 1.2fr 1fr auto;gap:8px;align-items:end">
+        <div class="form-group"><label for="user-new-name" class="form-label form-label-required">${formLabelHtml(settingsT('users.username'), true)}</label><input id="user-new-name" class="form-input" type="text" placeholder="newuser"></div>
+        <div class="form-group"><label for="user-new-role" class="form-label">${settingsT('users.role')}</label><select id="user-new-role" class="form-select"><option value="viewer">viewer</option><option value="operator">operator</option><option value="admin">admin</option></select></div>
+        <div class="form-group"><label for="user-new-password" class="form-label form-label-required">${formLabelHtml(settingsT('users.password'), true)} <span class="text-muted">(${settingsT('users.passwordMin')})</span></label><input id="user-new-password" class="form-input" type="password" autocomplete="new-password"></div>
         <button class="btn btn-secondary btn-sm" data-settings-action="user-create">${settingsT('users.create')}</button>
       </div>
+      <div id="user-create-error" data-feedback-inline class="status-message hidden"></div>
       <div id="users-msg" class="status-message hidden" style="margin-top:8px"></div>
       <table class="settings-table" style="margin-top:10px">
         <thead><tr><th>${settingsT('users.user')}</th><th>${settingsT('users.role')}</th><th>${settingsT('users.active')}</th><th>${settingsT('users.lastLogin')}</th><th>${settingsT('users.actions')}</th></tr></thead>
@@ -6690,10 +6691,49 @@ async function onSettingsContentClick(event) {
   if (action === 'user-logout-all-sessions') return logoutAllSessionsFromSettings();
 }
 
+/** Remove field feedback when editing or retrying the new account. */
+function clearUserCreationError() {
+  const field = document.querySelector('#user-create-fields [aria-invalid="true"]');
+  field?.removeAttribute('aria-invalid');
+  field?.removeAttribute('aria-describedby');
+  hideEl('user-create-error');
+}
+
+/**
+ * Display only recognized account validation errors in the active language.
+ * @param {string} reason Validation reason returned by the user creation endpoint.
+ * @returns {boolean} Whether the corresponding field was identified and focused.
+ */
+function showUserCreationError(reason) {
+  const errors = new Map([
+    ['Username is required', ['name', 'usernameRequired']],
+    ['Username is invalid (3-64 characters: a-z, 0-9, ., _, -)', ['name', 'usernameInvalid']],
+    ['Username already exists', ['name', 'usernameExists']],
+    ['Invalid role', ['role', 'roleInvalid']],
+    ['Password must contain at least 12 characters', ['password', 'passwordTooShort']],
+  ]);
+  const error = errors.get(reason);
+  if (!error) return false;
+  const [fieldName, key] = error;
+  const field = document.getElementById(`user-new-${fieldName}`);
+  if (!field) return false;
+  showMsg('user-create-error', 'error', window.BBUI.components.i18n.t(`auth.errors.${key}`));
+  field.setAttribute('aria-invalid', 'true');
+  field.setAttribute('aria-describedby', 'user-create-error');
+  field.focus();
+  return true;
+}
+
+/** Validate the new account and refresh user settings only after successful creation. */
 async function createUserFromSettings() {
+  clearUserCreationError();
+  hideEl('users-msg');
   const name = (document.getElementById('user-new-name')?.value || '').trim();
   const role = (document.getElementById('user-new-role')?.value || 'viewer').trim();
-  const password = (document.getElementById('user-new-password')?.value || '');
+  const password = document.getElementById('user-new-password')?.value || '';
+  if (!name) return showUserCreationError('Username is required');
+  // Python counts Unicode code points, including a single character for each astral symbol.
+  if (Array.from(password).length < 12) return showUserCreationError('Password must contain at least 12 characters');
   try {
     const res = await fetch('/api/auth/users', {
       method: 'POST',
@@ -6701,6 +6741,7 @@ async function createUserFromSettings() {
       body: JSON.stringify({ username: name, role, password }),
     });
     const data = await res.json().catch(() => ({}));
+    if (res.status === 400 && data?.code === 'bad_request' && showUserCreationError(data.message || data.details)) return;
     if (!res.ok || !data.ok) throw new Error(apiErrorMessage(data, res.status));
     showMsg('users-msg', 'success', settingsT('users.createSuccess', { name }));
     await refreshSettings();

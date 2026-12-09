@@ -575,3 +575,17 @@ def test_editable_backup_conf_keys_are_part_of_runtime_schema() -> None:
     literal_keys.update(re.findall(r"f(?:text|num|mono|pwd)\('([A-Z][A-Z0-9_]*)'", script))
 
     assert literal_keys <= schema_keys
+
+
+def test_user_creation_validation_in_both_languages():
+    """Exercise the actual settings form and translations in Chromium (#781)."""
+    import shutil
+    import subprocess
+    import pytest
+
+    if not shutil.which("node") or subprocess.run([
+        "node", "-e", "const {chromium}=require('playwright');"
+        "process.exit(require('fs').existsSync(process.env.BBUI_CHROMIUM || chromium.executablePath()) ? 0 : 1)"
+    ], capture_output=True).returncode:
+        pytest.skip("Playwright and Chromium are required for user creation checks")
+    subprocess.run(["node", "tests/user_creation_ui.cjs"], cwd=ROOT, check=True)

@@ -42,6 +42,8 @@
     "errors": {
       "usernameRequired": "Bitte einen Benutzernamen eingeben.",
       "usernameInvalid": "Der Benutzername muss 3-64 Zeichen enthalten. Erlaubt sind a-z, 0-9, Punkt, Unterstrich und Bindestrich.",
+      "usernameExists": "Dieser Benutzername ist bereits vergeben.",
+      "roleInvalid": "Bitte eine gültige Rolle auswählen.",
       "passwordTooShort": "Das Passwort muss mindestens 12 Zeichen enthalten.",
       "passwordMismatch": "Die Passwortbestätigung stimmt nicht überein.",
       "recoveryInvalid": "Der Wiederherstellungslink ist ungültig oder abgelaufen.",
