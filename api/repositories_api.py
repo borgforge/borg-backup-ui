@@ -23,7 +23,7 @@ from typing import Any, Callable
 from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 from inventory_store import atomic_write_bytes, atomic_write_inventory, atomic_write_json, inventory_lock, read_inventory
-from storage_profiles_api import normalize_ssh_mode
+from storage_profiles_api import normalize_ssh_mode, ssh_connection, ssh_uri_authority
 
 
 SCHEMA_VERSION = 1
@@ -182,18 +182,14 @@ def effective_repository_path(storage: dict[str, Any], relative_path: str) -> st
     location = str(storage.get("location") or storage.get("storage_type") or "").strip().lower()
     relative = _safe_relative_path(relative_path)
     if location == "storagebox" or str(storage.get("storage_type") or "").strip().lower() == "ssh":
-        user = str(storage.get("user") or "").strip()
-        host = str(storage.get("host") or "").strip()
-        port = str(storage.get("port") or "23").strip() or "23"
+        authority = ssh_uri_authority(storage)
         base_path = str(storage.get("base_path") or "").strip() or "/./backup"
-        if not user or not host:
-            raise ValueError("SSH storage target is incomplete")
         if base_path.startswith("./"):
             base_path = f"/{base_path}"
         elif not base_path.startswith("/"):
             base_path = f"/{base_path}"
         base_path = base_path.rstrip("/") or "/"
-        return f"ssh://{quote(user, safe='')}@{host}:{port}{base_path}/{quote(relative, safe='/._-')}"
+        return f"ssh://{authority}{base_path}/{quote(relative, safe='/._-')}"
     base_path = str(storage.get("base_path") or storage.get("mount_path") or "").strip()
     return _join_path(base_path, relative)
 
@@ -768,10 +764,11 @@ def _list_local_storage_directories(
 
 
 def _ssh_storage_profile(storage: dict[str, Any]) -> dict[str, str]:
+    user, host, port = ssh_connection(storage, default_port="22")
     return {
-        "host": str(storage.get("host") or "").strip(),
-        "port": str(storage.get("port") or "22").strip() or "22",
-        "user": str(storage.get("user") or "").strip(),
+        "host": host,
+        "port": port,
+        "user": user,
         "base_path": str(storage.get("base_path") or "").strip(),
         "ssh_key": str(storage.get("ssh_key_path") or "").strip(),
     }
@@ -789,8 +786,6 @@ def _list_ssh_storage_directories(storage: dict[str, Any], relative_path: str) -
     from storagebox_api import _storagebox_ssh_base_cmd
 
     profile = _ssh_storage_profile(storage)
-    if not profile["host"] or not profile["user"]:
-        raise ValueError("SSH storage target is incomplete")
     remote_path = _ssh_storage_browse_path(storage, relative_path)
     remote_command = f"ls -1Ap -- {shlex.quote(remote_path)}"
     try:

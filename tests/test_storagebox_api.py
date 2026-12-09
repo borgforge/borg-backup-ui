@@ -50,7 +50,7 @@ def test_storagebox_ssh_base_cmd_uses_batch_mode_and_key_by_default():
 
     assert cmd[:2] == ["ssh", "-p"]
     assert "BatchMode=yes" in cmd
-    assert cmd[-3:] == ["-i", "/root/.ssh/key", "u123@box.example.test"]
+    assert cmd[-4:] == ["-i", "/root/.ssh/key", "--", "u123@box.example.test"]
 
 
 def test_storagebox_ssh_base_cmd_password_mode_disables_batch_mode():
@@ -64,7 +64,7 @@ def test_storagebox_ssh_base_cmd_password_mode_disables_batch_mode():
     assert "-tt" in cmd
     assert "BatchMode=no" in cmd
     assert "PasswordAuthentication=yes" in cmd
-    assert cmd[-1] == "u123@box.example.test"
+    assert cmd[-2:] == ["--", "u123@box.example.test"]
 
 
 def test_detect_storage_target_type_storagebox_heuristic():

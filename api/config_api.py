@@ -892,7 +892,7 @@ def get_settings_data(ui_config: dict, include_storagebox_setup: bool = True) ->
         str(row.get("key") or "").strip().lower(): str(row.get("storage_key") or "")
         for row in canonical_profiles.get("storage_profiles", [])
     }
-    data["storage_profiles"] = _normalize_storage_profile_rows(canonical_profiles.get("storage_profiles", []))
+    data["storage_profiles"] = _normalize_storage_profile_rows(canonical_profiles.get("storage_profiles", []), validate=False)
     data["storage_profiles"] = [
         {
             **row,

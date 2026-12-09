@@ -23,6 +23,7 @@ from typing import Dict, List, Tuple
 from config_api import get_smb_profile_job_refs
 from jobs_api import get_jobs_meta_dir, resolve_data_root, resolve_scripts_dir
 from schedule_api import get_schedules, write_schedules
+from storage_profiles_api import ssh_connection
 
 
 _AUTHENTICATED_EXPORT_MAGIC = b"BBUI-AUTH-ENC-V2\n"
@@ -53,10 +54,30 @@ class ConfigurationExportError(ValueError):
         super().__init__("This configuration package uses a format that is no longer supported. The import was aborted and no changes were made. Update and migrate the source installation, then create a new configuration export.")
 
 
+def _validate_imported_ssh(payload: dict) -> None:
+    """Reject invalid SSH destinations in profile and job packages before any writes."""
+    settings = payload.get("settings_payload")
+    profiles = settings.get("storage_profiles") if isinstance(settings, dict) else None
+    storages = payload.get("storages")
+    for rows in (profiles, storages):
+        if rows is not None and not isinstance(rows, list):
+            raise ConfigurationExportError()
+    for row in profiles or []:
+        if isinstance(row, dict):
+            ssh_connection(row)
+    for row in storages or []:
+        if isinstance(row, dict) and any(
+            str(row.get(key) or "").strip().lower() in {"ssh", "storagebox"}
+            for key in ("location", "storage_type")
+        ):
+            ssh_connection(row)
+
+
 def _validate_jobs_bundle(bundle: dict) -> None:
     """Require a supported bundle and valid canonical job metadata.
 
-    Raises ConfigurationExportError before import writes any job data.
+    Raises ConfigurationExportError for malformed jobs and SSHConnectionError
+    for invalid SSH fields before import writes any data.
     """
     from job_identity import metadata_job_id
     from job_settings import JOB_SETTINGS_SCHEMA, explicit_job_settings
@@ -64,6 +85,7 @@ def _validate_jobs_bundle(bundle: dict) -> None:
     from job_source_paths import normalize_source_paths
     if not isinstance(bundle, dict) or bundle.get("format") not in {"bbui-job-bundle-v3", "bbui-job-bundle-v4", "bbui-job-bundle-v5"} or not isinstance(bundle.get("jobs"), list):
         raise ConfigurationExportError()
+    _validate_imported_ssh(bundle)
     from job_groups import validate_definition, identifier
     exported_groups = bundle.get('job_groups', [])
     if not isinstance(exported_groups, list):
@@ -110,6 +132,7 @@ def _validate_profile_export(payload: dict) -> None:
             or not isinstance(payload.get("files"), list)
             or not isinstance(payload.get("settings_payload"), dict)):
         raise ConfigurationExportError()
+    _validate_imported_ssh(payload)
 
 
 def _canonical_profile_payload(config: dict) -> dict:

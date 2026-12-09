@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 
 from inventory_store import atomic_write_bytes, atomic_write_inventory, inventory_lock, read_inventory
 from smb_protocol import normalize_smb_version
-from storage_profiles_api import normalize_ssh_mode
+from storage_profiles_api import normalize_ssh_mode, ssh_connection
 
 
 SCHEMA_VERSION = 1
@@ -200,7 +200,7 @@ def normalize_storages(rows: Any) -> list[dict[str, Any]]:
             "mount_path": str(row.get("mount_path") or "").strip(),
             "endpoint": str(row.get("endpoint") or "").strip(),
             "host": str(row.get("host") or "").strip(),
-            "port": str(row.get("port") or "").strip(),
+            "port": str(row.get("port", "")).strip(),
             "user": str(row.get("user") or "").strip(),
             "server": str(row.get("server") or "").strip(),
             "share": str(row.get("share") or "").strip(),
@@ -420,17 +420,18 @@ def _replace_profile_storages_locked(config: dict, location: str, profiles: list
                 ssh_mode = "borg_serve" if target_type == "borg_server" else normalize_ssh_mode(str(raw.get("ssh_mode") or "shell"))
                 if ssh_mode == "borg_serve":
                     target_type = "borg_server"
+                if not str(raw.get("base_path") or "").strip():
+                    raise ValueError("SSH host, user and base path are required")
+                user, host, port = ssh_connection(raw)
                 values = {
-                    "base_path": str(raw.get("base_path") or "").strip(),
-                    "host": str(raw.get("host") or "").strip(),
-                    "port": str(raw.get("port") or "23").strip() or "23",
-                    "user": str(raw.get("user") or "").strip(),
+                    "base_path": str(raw["base_path"]).strip(),
+                    "host": host,
+                    "port": port,
+                    "user": user,
                     "target_type": target_type,
                     "ssh_mode": ssh_mode,
                     "ssh_key_path": str(raw.get("ssh_key_path") or "").strip(),
                 }
-                if not values["base_path"] or not values["host"] or not values["user"]:
-                    raise ValueError("SSH host, user and base path are required")
         previous = existing_by_key.get(key, {})
         replacements.append({
             **previous,
@@ -591,19 +592,11 @@ def _create_storage_target_locked(config: dict, payload: dict[str, Any]) -> dict
         storage = next((row for row in read_storage_store(config)["storages"] if row["storage_key"] == storage_key), None)
         return {"ok": True, "created": True, "storage": storage, "managed_mount_path": mount_path}
     else:
-        host = str(payload.get("host") or "").strip()
-        user = str(payload.get("user") or "").strip()
+        user, host, port = ssh_connection(payload)
         base_path = str(payload.get("base_path") or "").strip()
-        port = str(payload.get("port") or "23").strip() or "23"
         ssh_key_path = str(payload.get("ssh_key_path") or "/root/.ssh/id_rsa").strip()
-        if not host or not user or not base_path:
+        if not base_path:
             raise ValueError("SSH host, user and base path are required")
-        try:
-            port_num = int(port)
-        except ValueError as exc:
-            raise ValueError("SSH port must be numeric") from exc
-        if port_num < 1 or port_num > 65535:
-            raise ValueError("SSH port is out of range")
         if ssh_key_path and not Path(ssh_key_path).is_absolute():
             raise ValueError("SSH key path must be absolute")
         target_type = str(payload.get("target_type") or "storagebox").strip().lower() or "storagebox"
@@ -614,7 +607,7 @@ def _create_storage_target_locked(config: dict, payload: dict[str, Any]) -> dict
             "key": key,
             "name": display_name,
             "host": host,
-            "port": str(port_num),
+            "port": port,
             "user": user,
             "base_path": base_path,
             "target_type": target_type,
@@ -730,9 +723,7 @@ def storage_from_repository(repo: dict[str, Any], settings: dict[str, Any] | Non
         profile = storage_profiles.get(profile_key) if profile_key else None
         if profile:
             display_name = str(profile.get("name") or profile_key).strip()
-            host = str(profile.get("host") or "").strip()
-            port = str(profile.get("port") or "").strip()
-            user = str(profile.get("user") or "").strip()
+            user, host, port = ssh_connection(profile)
             target_type = str(profile.get("target_type") or "").strip().lower()
             ssh_mode = "borg_serve" if target_type == "borg_server" else normalize_ssh_mode(str(profile.get("ssh_mode") or "shell"))
             if ssh_mode == "borg_serve":
@@ -746,8 +737,9 @@ def storage_from_repository(repo: dict[str, Any], settings: dict[str, Any] | Non
             parsed = urlsplit(path_raw)
             endpoint = parsed.netloc
             host = parsed.hostname or ""
-            port = str(parsed.port or "")
+            port = str(parsed.port) if parsed.port is not None else ""
             user = parsed.username or ""
+            ssh_connection({"user": user, "host": host, "port": port}, allow_incomplete=True)
             base_path = _parent_path(path_raw)
             display_name = str(repo.get("storage_name") or "Storagebox").strip()
             identity = f"storagebox:{endpoint}:{base_path}"
@@ -902,7 +894,7 @@ def upsert_storages_from_settings(config: dict, settings: dict[str, Any] | None)
         base_path = str(profile.get("base_path") or "").strip()
         if not profile_key or not host or not base_path:
             continue
-        port = str(profile.get("port") or "").strip()
+        user, host, port = ssh_connection(profile)
         target_type = str(profile.get("target_type") or "storagebox").strip().lower() or "storagebox"
         ssh_mode = "borg_serve" if target_type == "borg_server" else normalize_ssh_mode(str(profile.get("ssh_mode") or "shell"))
         if ssh_mode == "borg_serve":
@@ -918,7 +910,7 @@ def upsert_storages_from_settings(config: dict, settings: dict[str, Any] | None)
             "endpoint": ":".join(part for part in (host, port) if part),
             "host": host,
             "port": port,
-            "user": str(profile.get("user") or "").strip(),
+            "user": user,
             "target_type": target_type,
             "ssh_mode": ssh_mode,
             "ssh_key_path": str(profile.get("ssh_key_path") or "").strip(),

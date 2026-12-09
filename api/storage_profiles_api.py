@@ -3,11 +3,74 @@ api/storage_profiles_api.py - Storagebox/SSH-Profilverwaltung.
 """
 from __future__ import annotations
 
+import ipaddress
 import re
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Mapping
 
 SSH_MODES = {"shell", "borg_serve"}
+
+
+class SSHConnectionError(ValueError):
+    """Report a field-specific validation error without echoing connection data."""
+
+    def __init__(self, field: str):
+        super().__init__({"user": "Invalid SSH user", "host": "Invalid SSH host",
+                          "port": "SSH port must be a number from 1 to 65535"}[field])
+        self.api_code = f"ssh_{field}_invalid"
+
+
+def _ssh_host(host: str) -> str:
+    """Return a bare IP or DNS name for SSH, rejecting malformed hosts and scoped addresses."""
+    bracketed = host.startswith("[") and host.endswith("]")
+    value = host[1:-1] if bracketed else host
+    if ":" in value or bracketed:
+        if "%" in value:
+            raise SSHConnectionError("host")
+        try:
+            return str(ipaddress.IPv6Address(value))
+        except ValueError:
+            raise SSHConnectionError("host") from None
+    if re.fullmatch(r"[0-9.]+", value):
+        try:
+            return str(ipaddress.IPv4Address(value))
+        except ValueError:
+            raise SSHConnectionError("host") from None
+    name = value.removesuffix(".")
+    if len(name) > 253 or not all(re.fullmatch(r"[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?", part)
+                                  for part in name.split(".")):
+        raise SSHConnectionError("host")
+    return value
+
+
+def ssh_connection(row: Mapping[str, object], *, default_port: str = "23", allow_incomplete: bool = False) -> tuple[str, str, str]:
+    """Validate SSH fields and return user, bare host and decimal port.
+
+    Drafts and partial transport metadata may omit user or host. Invalid values raise
+    SSHConnectionError before any connection or persistence.
+    """
+    fields = {}
+    for field in ("user", "host", "port"):
+        raw = row.get(field, "")
+        if field == "port" and type(raw) is int:
+            raw = str(raw)
+        if not isinstance(raw, str) or not raw.isprintable():
+            raise SSHConnectionError(field)
+        fields[field] = raw.strip()
+    user, host, port = fields["user"], fields["host"], fields["port"] or default_port
+    if (user or not allow_incomplete) and not re.fullmatch(r"[A-Za-z0-9._][A-Za-z0-9._-]{0,63}", user):
+        raise SSHConnectionError("user")
+    if host or not allow_incomplete:
+        host = _ssh_host(host)
+    if not re.fullmatch(r"[0-9]{1,5}", port) or not 1 <= int(port) <= 65535:
+        raise SSHConnectionError("port")
+    return user, host, str(int(port))
+
+
+def ssh_uri_authority(row: dict) -> str:
+    """Build a validated Borg SSH authority with brackets around IPv6 addresses."""
+    user, host, port = ssh_connection(row)
+    return f"{user}@[{host}]:{port}" if ":" in host else f"{user}@{host}:{port}"
 
 
 def normalize_ssh_mode(raw: str) -> str:
@@ -48,17 +111,17 @@ def storage_repo_base_path_for_uri(raw: str) -> str:
 def build_storage_repo_uri(profile: Dict[str, Any], type_id: str) -> str:
     user = str(profile.get("user") or "").strip()
     host = str(profile.get("host") or "").strip()
-    port = str(profile.get("port") or "23").strip() or "23"
     base_path = storage_repo_base_path_for_uri(str(profile.get("base_path") or "/./backup"))
     type_part = re.sub(r"[^a-z0-9_]+", "-", str(type_id or "").strip().lower()).strip("-_")
     if not type_part:
         type_part = "job"
     if not user or not host:
         return ""
-    return f"ssh://{user}@{host}:{port}{base_path}/borg-backup-{type_part}"
+    return f"ssh://{ssh_uri_authority(profile)}{base_path}/borg-backup-{type_part}"
 
 
-def normalize_storage_profile_rows(rows: List[Dict[str, Any]]) -> List[Dict[str, str]]:
+def normalize_storage_profile_rows(rows: List[Dict[str, Any]], *, validate: bool = True) -> List[Dict[str, str]]:
+    """Normalize profile drafts. Read-only views may display invalid stored values for correction."""
     out: List[Dict[str, str]] = []
     seen: set[str] = set()
     for idx, row in enumerate(rows or []):
@@ -66,8 +129,6 @@ def normalize_storage_profile_rows(rows: List[Dict[str, Any]]) -> List[Dict[str,
             continue
         key = str(row.get("key", "")).strip().lower()
         name = str(row.get("name", "")).strip()
-        host = str(row.get("host", "")).strip()
-        user = str(row.get("user", "")).strip()
         if not name and not key:
             continue
         if not key:
@@ -77,7 +138,12 @@ def normalize_storage_profile_rows(rows: List[Dict[str, Any]]) -> List[Dict[str,
         while key in seen:
             key = f"{key}-{idx + 1}"
         seen.add(key)
-        port = str(row.get("port", "23")).strip() or "23"
+        if validate:
+            user, host, port = ssh_connection(row, allow_incomplete=True)
+        else:
+            host = str(row.get("host", "")).strip()
+            user = str(row.get("user", "")).strip()
+            port = str(row.get("port", "23")).strip() or "23"
         base_path = normalize_storage_base_path(str(row.get("base_path", "/./backup")))
         target_type = str(row.get("target_type", "storagebox")).strip().lower() or "storagebox"
         ssh_mode = "borg_serve" if target_type == "borg_server" else normalize_ssh_mode(str(row.get("ssh_mode") or "shell"))
@@ -155,7 +221,8 @@ def resolve_storage_profile(ui_config: dict, profile_key: str = "") -> dict:
     from storage_objects_api import settings_profiles_from_storages
     settings_payload = settings_profiles_from_storages(ui_config)
     rows = normalize_storage_profile_rows(
-        settings_payload.get("storage_profiles") if isinstance(settings_payload.get("storage_profiles"), list) else []
+        settings_payload.get("storage_profiles") if isinstance(settings_payload.get("storage_profiles"), list) else [],
+        validate=False,
     )
     if not rows:
         return {}

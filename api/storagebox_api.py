@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from storage_profiles_api import normalize_ssh_mode
+from storage_profiles_api import normalize_ssh_mode, ssh_connection
 
 
 def _storagebox_profile(*, storage_profile: Optional[dict] = None) -> dict:
@@ -36,12 +36,13 @@ def _storagebox_profile(*, storage_profile: Optional[dict] = None) -> dict:
     row = storage_profile if isinstance(storage_profile, dict) else {}
     target_type = str(row.get("target_type") or "").strip().lower()
     ssh_mode = "borg_serve" if target_type == "borg_server" else normalize_ssh_mode(str(row.get("ssh_mode") or "shell"))
+    user, host, port = ssh_connection(row, allow_incomplete=True)
     return {
         "profile_key": str(row.get("key", "")).strip(),
         "profile_name": str(row.get("name", "")).strip(),
-        "host": str(row.get("host", "")).strip(),
-        "port": str(row.get("port", "23")).strip() or "23",
-        "user": str(row.get("user", "")).strip(),
+        "host": host,
+        "port": port,
+        "user": user,
         "base_path": _normalize_storagebox_base_path(row.get("base_path", "/./backup")),
         "ssh_mode": ssh_mode,
         "ssh_key": str(row.get("ssh_key_path", "")).strip(),
@@ -59,7 +60,9 @@ def _is_borg_serve_mode(p: dict) -> bool:
 
 
 def _storagebox_ssh_base_cmd(p: dict, *, batch_mode: bool = True, force_tty: bool = False) -> list[str]:
-    cmd = ["ssh", "-p", str(p["port"]), "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=accept-new"]
+    """Validate the destination again and terminate option parsing for every SSH mode."""
+    user, host, port = ssh_connection(p)
+    cmd = ["ssh", "-p", port, "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=accept-new"]
     if batch_mode:
         cmd += ["-o", "BatchMode=yes"]
     else:
@@ -74,8 +77,11 @@ def _storagebox_ssh_base_cmd(p: dict, *, batch_mode: bool = True, force_tty: boo
     if force_tty:
         cmd += ["-tt"]
     if p.get("ssh_key"):
-        cmd += ["-i", str(p["ssh_key"])]
-    cmd.append(f'{p["user"]}@{p["host"]}')
+        identity = str(p["ssh_key"])
+        if identity.startswith("-") or not identity.isprintable():
+            raise ValueError("Invalid SSH key path")
+        cmd += ["-i", identity]
+    cmd.extend(["--", f"{user}@{host}"])
     return cmd
 
 
