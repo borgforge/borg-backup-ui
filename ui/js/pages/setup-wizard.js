@@ -134,10 +134,11 @@
     document.getElementById('setup-wizard-close-btn')?.classList.toggle('hidden', required);
   }
 
-  function open(status = null) {
+  function open(status = currentStatus) {
+    if (core()?.getCurrentRole?.() !== 'admin' || typeof status?.global_data_dir_set !== 'boolean') return;
     const modal = document.getElementById('setup-wizard-modal');
     if (!modal) return;
-    currentStatus = status || currentStatus || {};
+    currentStatus = status;
     namespace.currentStatus = currentStatus;
     renderModal(currentStatus);
     modal.classList.remove('hidden');
@@ -156,8 +157,9 @@
   }
 
   async function maybeOpen(forceRequired = false) {
+    if (core()?.getCurrentRole?.() !== 'admin') return null;
     try {
-      const status = await fetchStatus(true);
+      const status = await fetchStatus(forceRequired);
       if (!status?.global_data_dir_set) {
         if (forceRequired) open(status);
         return status;
@@ -277,7 +279,7 @@
   }
 
   function requireAdmin(action) {
-    if (!['save-data-dir', 'open-settings-tab', 'open-repository-manager', 'open-job-wizard'].includes(action)) return true;
+    if (action === 'close') return true;
     if (String(core()?.getCurrentRole?.() || 'viewer').toLowerCase() === 'admin') return true;
     const message = window.BBUI?.components?.i18n?.t?.('permissions.viewerActionDenied') || 'Viewer: read only.';
     showMsg(document.getElementById('setup-wizard-message') ? 'setup-wizard-message' : 'status-message', 'warning', message);
@@ -287,18 +289,19 @@
   function renderDashboardPanel(status = currentStatus) {
     const el = document.getElementById('dashboard-setup-actions');
     if (!el) return;
-    const data = status || {};
-    const setup = data.setup || {};
+    const setup = status?.setup || {};
     const missing = Array.isArray(setup.missing_optional) ? setup.missing_optional : [];
-    if (!data.global_data_dir_set) {
+    const required = status?.global_data_dir_set === false;
+    const optional = status?.global_data_dir_set === true && setup.optional_incomplete && missing.length;
+    if (core()?.getCurrentRole?.() !== 'admin' || (!required && !optional)) {
+      el.className = 'setup-action-panel hidden';
+      el.innerHTML = '';
+      return;
+    }
+    if (required) {
       el.className = 'setup-action-panel warning';
       el.innerHTML = `<div><strong>${escHtml(setupT(['dashboard', 'requiredTitle'].join('.')))}</strong><p>${escHtml(setupT(['dashboard', 'requiredText'].join('.')))}</p></div>
         <button class="btn btn-primary btn-sm" data-setup-wizard-action="open">${escHtml(setupT('actions.start'))}</button>`;
-      return;
-    }
-    if (!setup.optional_incomplete || !missing.length) {
-      el.className = 'setup-action-panel hidden';
-      el.innerHTML = '';
       return;
     }
     const rows = missing.map((key) => {

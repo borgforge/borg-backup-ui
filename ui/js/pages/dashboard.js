@@ -69,7 +69,7 @@ async function refreshStatus() {
       fetchDashboardSchedules(),
       fetchSystemHealth(),
     ]);
-    await window.BBUI.core.updateDataDirWarning();
+    const setupStatus = await window.BBUI.core.updateDataDirWarning();
     window.BBUI.core.setAppCheckIntervalDays(statusData.check_interval_days || 30);
     if (schedulesData) {
       window.BBUI.core.setSchedulesData(schedulesData);
@@ -123,12 +123,7 @@ async function refreshStatus() {
     dashboardSystemHealth = systemHealth;
     renderDashboard(coreState.data, dashboardSystemHealth);
     refreshDashboardOverview();
-    try {
-      const setupStatus = await window.BBUI.core.fetchSetupStatus(false);
-      window.BBUI?.setupWizard?.renderDashboardPanel?.(setupStatus);
-    } catch (_) {
-      window.BBUI?.setupWizard?.renderDashboardPanel?.({});
-    }
+    window.BBUI?.setupWizard?.renderDashboardPanel?.(setupStatus ?? null);
     updateRefreshLabel();
   } catch (err) {
     showError(dashboardT('dashboard.loadError', { message: err.message }));

@@ -39,7 +39,7 @@ def test_dashboard_and_startup_wire_setup_wizard_actions() -> None:
     assert "hideMissingDataDirWarnings" in core
     assert "!ready && !hideMissingDataDirWarnings" in core
     assert "setupWizard?.renderDashboardPanel" in dashboard
-    assert "fetchSetupStatus(false)" in dashboard
+    assert "const setupStatus = await window.BBUI.core.updateDataDirWarning()" in dashboard
 
 
 def test_setup_wizard_returns_after_external_save_flows() -> None:
@@ -74,3 +74,17 @@ def test_setup_wizard_uses_minimal_status_icons() -> None:
     assert "&middot;" not in script
     assert ".setup-wizard-step-state svg" in css
     assert ".setup-wizard-step-state {\n  display: inline-grid;\n  place-items: center;\n  width: 24px;\n  height: 24px;\n}" in css
+
+
+def test_setup_role_browser():
+    """Cover dashboard startup and real administrator setup with the app bootstrap (#784)."""
+    import shutil
+    import subprocess
+    import pytest
+
+    if not shutil.which("node") or subprocess.run([
+        "node", "-e", "const {chromium}=require('playwright');"
+        "process.exit(require('fs').existsSync(process.env.BBUI_CHROMIUM || chromium.executablePath()) ? 0 : 1)"
+    ], capture_output=True).returncode:
+        pytest.skip("Playwright and Chromium are required for setup role checks")
+    subprocess.run(["node", "tests/setup_role_ui.cjs"], cwd=ROOT, check=True)

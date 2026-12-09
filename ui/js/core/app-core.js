@@ -8,7 +8,7 @@ const state = {
   lastRefresh: null,
   refreshTimer: null,
   REFRESH_INTERVAL_MS: 60_000,
-  currentRole: 'admin',
+  currentRole: 'viewer',
 };
 
 let appCheckIntervalDays = 30;
@@ -78,7 +78,7 @@ function isMaintenancePageAllowed(page) {
  * Load setup status with a ten-second client cache.
  * @param {boolean} [force] Bypass a current cached response.
  * @returns {Promise<object>} Parsed setup status.
- * @throws {Error} When the HTTP response is not successful.
+ * @throws {Error} When the request fails or the setup flags are missing.
  */
 async function fetchSetupStatus(force = false) {
   const now = Date.now();
@@ -87,6 +87,9 @@ async function fetchSetupStatus(force = false) {
   const res = await fetch('/api/setup-status', { credentials: 'include' });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   data = await res.json();
+  if (typeof data?.global_data_dir_set !== 'boolean' || typeof data?.ready !== 'boolean') {
+    throw new Error('Invalid setup status');
+  }
   setupStatusCache = { ts: now, data };
   return data;
 }
@@ -292,7 +295,13 @@ async function updateSidebarSystemHealth(force = false) {
   }
 }
 
+/**
+ * Update administrator setup warnings and navigation gates.
+ * @param {object} options Defer the missing-directory warning during first-run setup.
+ * @returns {Promise<object|null>} Confirmed status or null if unavailable or not applicable.
+ */
 async function updateDataDirWarning(options = {}) {
+  if (state.currentRole !== 'admin') return null;
   const dashEl = document.getElementById('dashboard-data-dir-warning');
   const dashSetupEl = document.getElementById('dashboard-system-warning');
   const jobsEl = document.getElementById('jobs-data-dir-warning');

@@ -403,62 +403,56 @@
     m.setAction('closeSetupWizard', window.BBUI?.setupWizard?.close || null);
   }
 
-  function runStartup() {
-    const startupStatePromise = fetch('/api/version')
-      .then(r => r.ok ? r.json() : null)
-      .then(v => {
-        if (v) {
-          _applyVersionInfo(v.version, v.author, v.borg_version, v.contact_email, v.repository_url);
-          core()?.renderStartupMaintenanceBanner?.(v.startup_state || {});
-          applyRoleUiGates();
-          return v.startup_state || {};
-        }
-        return {};
-      })
-      .catch(() => ({}));
+  /**
+   * Resolve the account before enabling setup requests or choosing a maintenance page.
+   * @returns {Promise<void>} Applies viewer controls if the account request fails.
+   */
+  async function loadCurrentUser() {
+    const auth = await fetch('/api/auth/status').then(r => r.ok ? r.json() : null).catch(() => null);
+    const role = String(auth?.current_role || 'viewer').trim().toLowerCase();
+    core()?.setCurrentRole?.(role);
+    const el = document.getElementById('auth-current-user');
+    if (el) {
+      el.dataset.username = String(auth?.current_user || '').trim();
+      el.dataset.role = role;
+      _updateCurrentUserLabel();
+    }
+    applyRoleUiGates();
+  }
 
-    Promise.all([core()?.updateDataDirWarning?.({ deferMissingWarning: true }), startupStatePromise]).then(([setupStatus]) => {
-      if (core()?.isSetupRequired?.()) {
+  function runStartup() {
+    const versionRequest = fetch('/api/version').then(r => r.ok ? r.json() : null).catch(() => null);
+    Promise.all([versionRequest, loadCurrentUser()]).then(async ([v]) => {
+      if (v) {
+        _applyVersionInfo(v.version, v.author, v.borg_version, v.contact_email, v.repository_url);
+        core()?.renderStartupMaintenanceBanner?.(v.startup_state || {});
+        applyRoleUiGates();
+      }
+      core()?.updateSidebarSystemHealth?.(true);
+      if (core()?.isStartupMaintenanceMode?.()) {
+        const target = _isAdmin() ? 'settings' : 'hilfe';
+        if (core()?.getCurrentPage?.() !== target) core()?.navigate?.(target);
+        return;
+      }
+      const setupStatus = await core()?.updateDataDirWarning?.({ deferMissingWarning: true });
+      if (setupStatus && core()?.isSetupRequired?.()) {
         core()?.navigate?.('settings');
-        if (!setupStatus?.global_data_dir_set) {
+        if (setupStatus.global_data_dir_set === false) {
           window.BBUI?.setupWizard?.open?.(setupStatus);
         } else {
           showMsg(
             'settings-message',
             'warning',
-            window.BBUI?.components?.i18n?.t?.('settings.setup.startupRequired') || ''
+            window.BBUI?.components?.i18n?.t?.('settings.setup.configIncomplete') || ''
           );
         }
         return;
       }
-      core()?.updateSidebarSystemHealth?.(true);
-      if (core()?.isStartupMaintenanceMode?.()) {
-        core()?.navigate?.(_isAdmin() ? 'settings' : 'hilfe');
-        return;
-      }
       refreshStatus();
-      window.BBUI?.setupWizard?.maybeOpen?.(false);
+      if (setupStatus) window.BBUI?.setupWizard?.maybeOpen?.(false);
       scheduleAutoRefresh();
     }).catch(() => {});
     updateClock();
-    fetch('/api/auth/status').then(r => r.ok ? r.json() : null).then((a) => {
-      const el = document.getElementById('auth-current-user');
-      if (!el || !a) return;
-      const u = String(a.current_user || '').trim();
-      const role = String(a.current_role || '').trim();
-      core()?.setCurrentRole?.(role || 'viewer');
-      el.dataset.username = u;
-      el.dataset.role = role;
-      _updateCurrentUserLabel();
-      const canSettings = String(role || '').toLowerCase() === 'admin';
-      applyRoleUiGates();
-      core()?.updateSidebarSystemHealth?.(true);
-      if (core()?.isStartupMaintenanceMode?.()) {
-        core()?.navigate?.(canSettings ? 'settings' : 'hilfe');
-      } else if (!canSettings && core()?.getCurrentPage?.() === 'settings') {
-        core()?.navigate?.('dashboard');
-      }
-    }).catch(() => {});
     _startRoleUiObserver();
     applyRoleUiGates();
     setInterval(updateClock, 1000);
