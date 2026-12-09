@@ -626,6 +626,8 @@ Alle Repository-Reiter verwenden eine gemeinsame, kompakte Höhe passend zur Üb
 - **Verwaltung:** Zeigt aktuelle Job-Verknüpfungen, Borg-Key-Export/Import und trennt das nicht-destruktive Entfernen aus der UI von der endgültigen Repository-Löschung.
 - **Repository hinzufügen:** Öffnet einen Assistenten zum Auswählen eines vorhandenen Speicherziels und zum Erstellen oder Importieren eines Repositorys.
 
+Viewer sehen unter **Repositories → Archive** die Archivnamen und Erstellungszeiten. Zum Öffnen eines Archivs und zum Herunterladen von Dateien ist mindestens die Rolle **operator** erforderlich.
+
 Der schreibgeschützte Archivbrowser verwendet die Navigation aus **Browse & Restore**: Der Pfeil im Verzeichnisbaum klappt Unterordner auf, der Ordnername zeigt den Inhalt. **Pfad eingeben** öffnet einen Archivpfad per Eingabetaste oder **Öffnen**. Breadcrumbs zeigen die aktuelle Position. Ordner werden erst bei Bedarf geladen; fehlgeschlagene Baumabfragen lassen sich wiederholen. **Archivliste ausblenden** schafft mehr Platz für lange Namen; **Archivliste anzeigen** stellt die Liste wieder her. Auf schmalen Bildschirmen stehen Archivliste, Verzeichnisbaum und Dateien untereinander. Die Ansicht stellt keine Dateien wieder her.
 
 Die Karten zeigen keinen pauschalen Erreichbarkeitsstatus. Ein zeitweise ausgeschaltetes oder nicht eingehängtes Ziel, beispielsweise durch Pre-/Post-Skripte gesteuert, ist für sich kein Fehler. Sichtbar bleiben laufende Wartung, Ergebnisse fehlgeschlagener oder mit Warnungen beendeter Aktionen sowie fehlende Key-Exporte. Gespeicherte Kennzahlen mit „Stand“ sind kein Nachweis aktueller Erreichbarkeit. Beim Laden der Übersicht werden keine Datenträger eingehängt oder Repository-Zugriffe ausgelöst.
@@ -775,6 +777,8 @@ Berichte helfen bei der Auswertung von Trends:
 > **Hinweis:** Berichte basieren auf vorhandenen Status- und Laufdaten. Wenn alte Läufe keine vollständigen Metriken enthalten, können einzelne Spalten leer oder unvollständig sein.
 
 ## 7. Browse & Restore
+
+**Browse & Restore** einschließlich Restore-Verlauf ist nur für **operator** und **admin** sichtbar.
 
 ![Aktuelle Mehrfachauswahl im Restore-Wizard](../assets/de/restore-guide.png)
 
@@ -1987,7 +1991,8 @@ von **operator**, und dieser die Leserechte von **viewer**.
 
 | Aktion | Mindestrolle | Hinweise |
 | --- | --- | --- |
-| Dashboard, Jobs, Archive, History, Reports und Restore-Status lesen | viewer | Geheimnisse bleiben geschützt; administrative Konfiguration ist nicht vollständig lesbar. |
+| Dashboard, Jobs, Archivübersicht, History und Reports lesen | viewer | Geheimnisse bleiben geschützt; administrative Konfiguration ist nicht vollständig lesbar. |
+| Archive durchsuchen, Inhalte herunterladen und Restore-Verlauf lesen | operator | **Browse & Restore** einschließlich Restore-Verlauf ist nur für **operator** und **admin** sichtbar. |
 | Backup starten/abbrechen, Restore vorprüfen/starten, Restore-Test starten | operator | Darf Nutzdaten im erlaubten Restore-Ziel schreiben. |
 | Speicher testen, SMB-Mount-Aktion, Repository-Info laden; Check, Datenprüfung, Prune, Compact | operator | Wartungs-Endpunkt erlaubt auch löschendes Prune; operator ist keine reine „Starten“-Rolle. |
 | Jobs, Zeitpläne, Restore-Test-Policy, Profile und Repository-Zuordnungen ändern | admin | Kann zukünftige Läufe und Löschregeln verändern. |

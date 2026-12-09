@@ -65,6 +65,14 @@ async function checkStartup(browser, role, scenario) {
     assert.equal(await modal.isVisible(), false);
     assert.equal(await page.evaluate(() => window.BBUI.core.isSetupRequired()), false);
     assert.equal(await page.evaluate(() => window.BBUI.core.getCurrentPage()), 'dashboard');
+    assert.equal(await page.locator('.nav-item[data-page="restore"]').isVisible(), role !== 'viewer');
+    assert.equal(await page.locator('.nav-item[data-page="restore-tests"]').isVisible(), true);
+    await page.evaluate(() => renderDashboardActiveRuns([{operation: 'restore', job_key: 'example'}]));
+    const active = page.locator('#dashboard-active-runs');
+    assert.match(await active.innerText(), /example/);
+    assert.equal(await active.locator('[data-dashboard-page="restore"]').count(), role === 'viewer' ? 0 : 1);
+    await page.evaluate(() => window.BBUI.core.navigate('restore'));
+    assert.equal(await page.evaluate(() => window.BBUI.core.getCurrentPage()), role === 'viewer' ? 'dashboard' : 'restore');
   }
   assert.equal(setupRequests > 0, role === 'admin' && scenario !== 'maintenance');
   assert.deepEqual(errors, []);

@@ -532,6 +532,7 @@
     "repositoryArchiveName": "Archiv",
     "repositoryArchiveCreated": "Erstellt",
     "repositoryArchiveBrowseHint": "Wähle ein Archiv aus, um seine Ordner und Dateien schreibgeschützt anzusehen.",
+    "repositoryArchiveReadOnlyHint": "Zum Durchsuchen und Herunterladen von Archivinhalten brauchst du die Rolle Operator oder Admin.",
     "hideArchiveList": "Archivliste ausblenden",
     "showArchiveList": "Archivliste anzeigen",
     "repositoryArchiveBrowserTitle": "Archivinhalt",

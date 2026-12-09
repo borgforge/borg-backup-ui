@@ -15,7 +15,7 @@ const {chromium} = require('playwright');
     await page.addStyleTag({content:'*,*::before,*::after{transition:none!important;animation:none!important}'});
     await page.evaluate(dicts=>{
       window.lang='de'; window.dicts=dicts;
-      window.BBUI={components:{i18n:{getLanguage:()=>lang,t:(key,params={})=>{
+      window.BBUI={core:{canBrowseArchives:()=>true},components:{i18n:{getLanguage:()=>lang,t:(key,params={})=>{
         const text=key.split('.').reduce((value,part)=>value?.[part],dicts[lang]);
         return typeof text==='string'?text.replace(/\{(\w+)\}/g,(_,key)=>params[key]??''):key;
       }}}};
@@ -76,8 +76,17 @@ const {chromium} = require('playwright');
       await capture(`overview-${lang}-${theme}`);
     }
     await page.evaluate(()=>{window.lang='de';document.documentElement.dataset.theme='light';renderStorage(storageState.data);});
+    await page.evaluate(()=>{BBUI.core.canBrowseArchives=()=>false;});
     await card.locator('[data-repository-tab=archives]').click();
     await page.waitForFunction(()=>BBUI.storageState.archiveCache.flash?.data);
+    const list=card.locator('.storage-archive-layout.is-read-only');
+    assert.match(await list.innerText(),/flash-00/);
+    assert.match(await card.locator('.storage-archive-intro').innerText(),/Operator/);
+    assert.equal(await list.locator('.storage-archive-entry button, .storage-archive-browser').count(),0);
+    await list.locator('.storage-archive-row').first().click();
+    await page.evaluate(()=>loadRepositoryArchiveFiles('flash','flash-00'));
+    assert.equal(await page.evaluate(()=>calls.filter(c=>c.url?.includes('archive-files')).length),0);
+    await page.evaluate(()=>{BBUI.core.canBrowseArchives=()=>true;renderStorage(storageState.data);});
     await card.locator('[data-storage-action=open-repository-archive]').first().click();
     await page.waitForFunction(()=>!BBUI.storageState.archiveBrowser.loading);
     const tree=card.locator('.storage-archive-tree');

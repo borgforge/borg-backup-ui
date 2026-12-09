@@ -618,6 +618,8 @@ All repository tabs share a compact height based on the overview and the window 
 - **Management:** Shows current job links, Borg key export/import, and separates non-destructive removal from the UI from permanent repository deletion.
 - **Add repository:** Opens a wizard for selecting an existing storage target and creating or importing a repository.
 
+Viewers can see archive names and creation times under **Repositories → Archives**. Opening an archive and downloading files require the **operator** or **admin** role.
+
 The read-only archive browser follows **Browse & Restore** navigation: the arrow expands subfolders, while the folder name opens its contents. **Enter path** opens an archive path with Enter or **Open**. Breadcrumbs show the current location. Folders load on demand; failed tree requests can be retried. **Hide archive list** gives long names more space; **Show archive list** restores it. Narrow screens stack the archive list, folder tree and files. This view does not restore files.
 
 Cards do not show a generic reachability status. A temporarily powered-off or unmounted target, for example controlled by pre/post scripts, is not itself an error. Active maintenance, recorded failed or warning outcomes, and missing key exports remain visible. Cached statistics labeled "As of" do not prove current reachability. Loading the overview does not mount drives or trigger repository access.
@@ -767,6 +769,8 @@ Reports help analyze trends:
 > **Note:** Reports are based on available status and run data. If older runs do not contain complete metrics, some columns may be empty or incomplete.
 
 ## 7. Browse & Restore
+
+Only **operator** and **admin** accounts can access **Browse & Restore**, including restore history.
 
 ![Current multi-selection in the restore wizard](../assets/en/restore-guide.png)
 
@@ -1954,7 +1958,8 @@ read access.
 
 | Action | Minimum role | Notes |
 | --- | --- | --- |
-| Read dashboard, jobs, archives, history, reports and restore status | viewer | Secrets remain protected; administrative configuration is not fully readable. |
+| Read dashboard, jobs, archive overview, history and reports | viewer | Secrets remain protected; administrative configuration is not fully readable. |
+| Browse archives, download contents and read restore history | operator | Only **operator** and **admin** accounts can access **Browse & Restore**, including restore history. |
 | Start/cancel backup, precheck/start restore, start restore test | operator | Can write user data within an approved restore destination. |
 | Test storage, perform SMB mount action, refresh repository info; check, verify data, prune, compact | operator | The maintenance endpoint includes destructive prune; operator is not merely a start-only role. |
 | Change jobs, schedules, restore-test policy, profiles and repository associations | admin | Can change future execution and deletion policies. |
