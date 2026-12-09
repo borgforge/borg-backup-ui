@@ -2605,19 +2605,13 @@ class BackupUIHandler(BaseHTTPRequestHandler):
         except Exception as exc:
             self.send_error(500, str(exc))
             return
-        import subprocess
-        from urllib.parse import parse_qs, unquote
-        qs = parse_qs(parsed.query)
-        job_key = (qs.get("job") or [""])[0]
-        archive = (qs.get("archive") or [""])[0]
-        path = unquote((qs.get("path") or [""])[0])
+        try:
+            job_key, archive, source_path, qs = self._restore_download_selection(parsed.query)
+        except ValueError as exc:
+            self.send_error(400, str(exc))
+            return
         confirm_large = str((qs.get("confirm_large") or ["0"])[0]).strip().lower() in {"1", "true", "yes"}
 
-        if not all([job_key, archive, path]):
-            self.send_error(400, "job, archive, and path are required")
-            return
-
-        lock_set = None
         try:
             from restore_api import RestoreRepositoryBusy, acquire_restore_repository_lock, get_repo_info, _repository_borg_env
             info = get_repo_info(self.config, job_key)
@@ -2627,7 +2621,6 @@ class BackupUIHandler(BaseHTTPRequestHandler):
                 job_key,
                 f"restore-download-{datetime.now().strftime('%Y%m%dT%H%M%S')}",
             )
-            env = _repository_borg_env(self.config, info)
         except RestoreRepositoryBusy as exc:
             self.send_error(409, str(exc))
             return
@@ -2635,46 +2628,65 @@ class BackupUIHandler(BaseHTTPRequestHandler):
             self.send_error(500, str(exc))
             return
 
-        repo_archive = f"{info['repo']}::{archive}"
-        source_path = path.lstrip("/")
-        filename = Path(path).name or "archive"
+        try:
+            try:
+                env = _repository_borg_env(self.config, info)
+            except Exception as exc:
+                self.send_error(500, str(exc))
+                return
+            self._stream_restore_download(f"{info['repo']}::{archive}", source_path, env, confirm_large)
+        finally:
+            lock_set.release()
+
+    @staticmethod
+    def _restore_download_selection(query):
+        """Decode a download query once and validate its job, archive and literal path."""
+        from restore_api import _validate_archive_name
+        from restore_selection import normalize_paths
+        qs = parse_qs(query or "")
+        job_key = (qs.get("job") or [""])[0]
+        if not job_key:
+            raise ValueError("job is required")
+        archive = _validate_archive_name((qs.get("archive") or [""])[0])
+        path, = normalize_paths((qs.get("path") or [""])[0])
+        if any(ord(char) < 32 or ord(char) == 127 for char in path):
+            raise ValueError("Invalid archive path")
+        return job_key, archive, path, qs
+
+    def _stream_restore_download(self, repo_archive, source_path, env, confirm_large):
+        """Stream a single validated archive selection while the caller owns the lock."""
+        import subprocess
+        from urllib.parse import quote
+        filename = Path(source_path).name
 
         try:
             check = self._compute_restore_download_check(repo_archive, source_path, env)
         except RuntimeError as exc:
-            if lock_set is not None:
-                lock_set.release()
             self.send_error(400, str(exc)[:500])
             return
         entry_type = check["entry_type"]
         action = check["action"]
         if action == "block":
-            if lock_set is not None:
-                lock_set.release()
             self.send_error(413, check["message"])
             return
         if action == "confirm" and not confirm_large:
-            if lock_set is not None:
-                lock_set.release()
             self.send_error(409, check["message"])
             return
 
         if entry_type == "dir":
             # export-tar syntax: borg export-tar REPO::ARCHIVE TARFILE [PATH...]
             # Use "-" as TARFILE to stream to stdout for HTTP download.
-            cmd = ["borg", "export-tar", repo_archive, "-", source_path]
+            cmd = ["borg", "export-tar", "--", repo_archive, "-", "pp:" + source_path]
             dl_name = filename if filename.endswith(".tar") else f"{filename}.tar"
             content_type = "application/x-tar"
         else:
-            cmd = ["borg", "extract", "--stdout", repo_archive, source_path]
+            cmd = ["borg", "extract", "--stdout", "--", repo_archive, "pf:" + source_path]
             dl_name = filename
             content_type = "application/octet-stream"
 
         try:
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
         except OSError as exc:
-            if lock_set is not None:
-                lock_set.release()
             self.send_error(500, f"Start failed: {exc}")
             return
         stderr_thread, stderr_snapshot = _start_bounded_stderr_collector(proc.stderr)
@@ -2695,13 +2707,13 @@ class BackupUIHandler(BaseHTTPRequestHandler):
 
         watchdog_thread = threading.Thread(target=watchdog, name="restore-download-watchdog", daemon=True)
         watchdog_thread.start()
-        self.send_response(200)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Disposition", f'attachment; filename="{dl_name}"')
-        self.send_header("Cache-Control", "no-cache")
-        self._send_refreshed_session_header()
-        self.end_headers()
         try:
+            self.send_response(200)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Disposition", f"attachment; filename*=UTF-8''{quote(dl_name, safe='')}")
+            self.send_header("Cache-Control", "no-cache")
+            self._send_refreshed_session_header()
+            self.end_headers()
             while True:
                 chunk = proc.stdout.read(65536)
                 if not chunk:
@@ -2741,8 +2753,6 @@ class BackupUIHandler(BaseHTTPRequestHandler):
             except OSError:
                 pass
             stderr_thread.join(timeout=1)
-            if lock_set is not None:
-                lock_set.release()
 
     def _compute_restore_download_check(self, repo_archive: str, source_path: str, env: dict) -> dict:
         import subprocess
@@ -2750,7 +2760,7 @@ class BackupUIHandler(BaseHTTPRequestHandler):
         warn_bytes = 5 * 1024 * 1024 * 1024
         hard_bytes = 20 * 1024 * 1024 * 1024
 
-        probe_cmd = ["borg", "list", "--format", "{type}\n", repo_archive, source_path]
+        probe_cmd = ["borg", "list", "--format", "{type}\n", "--", repo_archive, "pf:" + source_path]
         probe = subprocess.run(probe_cmd, capture_output=True, text=True, env=env)
         if probe.returncode != 0:
             err = (probe.stderr or "The path could not be inspected").strip()
@@ -2762,7 +2772,7 @@ class BackupUIHandler(BaseHTTPRequestHandler):
         if entry_type not in {"file", "dir"}:
             raise RuntimeError(f"Unsupported path type: {raw_type or 'unknown'}")
 
-        size_cmd = ["borg", "list", "--format", "{type}|{size}\n", repo_archive, source_path]
+        size_cmd = ["borg", "list", "--format", "{type}|{size}\n", "--", repo_archive, "pp:" + source_path]
         size_run = subprocess.run(size_cmd, capture_output=True, text=True, env=env)
         if size_run.returncode != 0:
             err = (size_run.stderr or "The size could not be determined").strip()
@@ -2813,19 +2823,12 @@ class BackupUIHandler(BaseHTTPRequestHandler):
         return f"{size:.1f} {units[idx]}" if idx > 0 else f"{int(size)} {units[idx]}"
 
     def _get_restore_download_check(self, query: str) -> dict:
-        from urllib.parse import parse_qs, unquote
         from restore_api import ensure_restore_repository_available, get_repo_info, _repository_borg_env
-        qs = parse_qs(query or "")
-        job_key = (qs.get("job") or [""])[0]
-        archive = (qs.get("archive") or [""])[0]
-        path = unquote((qs.get("path") or [""])[0])
-        if not all([job_key, archive, path]):
-            raise ValueError("job, archive, and path are required")
+        job_key, archive, source_path, _ = self._restore_download_selection(query)
         info = get_repo_info(self.config, job_key)
         ensure_restore_repository_available(self.config, info)
         env = _repository_borg_env(self.config, info)
         repo_archive = f"{info['repo']}::{archive}"
-        source_path = path.lstrip("/")
         check = self._compute_restore_download_check(repo_archive, source_path, env)
         return {"ok": True, **check}
 
@@ -4003,7 +4006,6 @@ btn.addEventListener('click',doSetup);
             return
         qs = parse_qs(query or "")
         token = str((qs.get("token") or [""])[0] or "").strip()
-        token_json = json.dumps(token)
         try:
             recovery_token_info = _describe_admin_recovery_token(self.config, token)
         except Exception:
@@ -4069,7 +4071,7 @@ __RECOVERY_ACCOUNT__
 </div>
 </div></section></main>
 <script>
-const recoveryToken=__TOKEN__;
+const recoveryToken=new URLSearchParams(window.location.search).get("token") || "";
 const btn=document.getElementById('recovery-btn');const msg=document.getElementById('recovery-msg');const loginLink=document.getElementById('login-link');
 const i18nReady=window.BBUI.components.i18n.init().then(()=>{document.title=window.BBUI.components.i18n.t('auth.recoveryTitle');});
 function authT(key){return window.BBUI.components.i18n.t(key);}
@@ -4101,13 +4103,13 @@ finally{btn.classList.remove('loading');}}
 btn.addEventListener('click',doRecovery);
 ['recovery-password','recovery-password-confirm'].forEach(id=>document.getElementById(id).addEventListener('keydown',e=>{if(e.key==='Enter')doRecovery();}));
 </script></body></html>"""
-        html = html.replace("__TOKEN__", token_json)
         html = html.replace("__RECOVERY_ACCOUNT__", recovery_account_html)
         content = html.encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(content)))
-        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Referrer-Policy", "no-referrer")
         self.end_headers()
         self.wfile.write(content)
 

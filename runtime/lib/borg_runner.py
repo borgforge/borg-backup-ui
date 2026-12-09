@@ -55,6 +55,11 @@ BORG_EXIT_WARNING = 1  # Warnungen, Backup trotzdem verwendbar
 BORG_EXIT_ERROR = 2    # Fehler, Backup möglicherweise unbrauchbar
 BORG_EXIT_CANCELLED = 130
 
+def borg_job_exit_code(raw_code: int) -> int:
+    """Map subprocess signal termination to a job error; preserve ordinary Borg exits."""
+    return BORG_EXIT_ERROR if raw_code < 0 else raw_code
+
+
 # SI-Einheiten (Borg verwendet 1000er-Basis)
 # IEC-Einheiten (1024er-Basis) als Fallback
 _UNIT_MULTIPLIERS: Dict[str, int] = {
@@ -572,7 +577,7 @@ class BorgRunner:
             if self.process_controller is not None and self.process_controller.is_cancel_requested():
                 return BORG_EXIT_CANCELLED
             logger.info("Maintenance step: %s", step_name)
-            exit_code = step_fn()
+            exit_code = borg_job_exit_code(step_fn())
             if exit_code >= BORG_EXIT_ERROR:
                 logger.error(
                     "Borg %s failed (exit %d); maintenance aborted",

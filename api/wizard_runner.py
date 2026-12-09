@@ -700,7 +700,7 @@ def main() -> int:
         RequiredSourcePathsMissing,
         UsbMountAccessError,
     )
-    from lib.borg_runner import BorgConfig, BorgRunner, parse_borg_stats  # type: ignore
+    from lib.borg_runner import BorgConfig, BorgRunner, borg_job_exit_code, parse_borg_stats  # type: ignore
     from lib.notifications import MailConfig  # type: ignore
     from lib.docker_manager import DockerConfig, DockerManager  # type: ignore
     from lib.vm_manager import VmConfig, VmManager, VmShutdownError  # type: ignore
@@ -886,13 +886,14 @@ def main() -> int:
         job.borg_steps = runner.steps
         database_archive = archive_prefix + "-" + datetime.now().strftime("%Y-%m-%d_%H-%M-%S") if database_results else None
         create_options = {"archive_name": database_archive} if database_archive else {}
-        create_exit = runner.create(
+        raw_create_exit = runner.create(
             job_config.backup_paths,
             archive_prefix,
             exclude_paths=job_config.exclude_paths,
             **create_options,
         )
-        job.backup_exit_code = create_exit
+        job.backup_exit_code = raw_create_exit
+        create_exit = borg_job_exit_code(raw_create_exit)
         if create_exit < 2:
             job.set_result(create_exit, parse_borg_stats(job_config.log_file))
         if control.is_cancel_requested():
@@ -900,7 +901,7 @@ def main() -> int:
             result_code = 130
             return result_code
         if create_exit >= 2:
-            job.set_result(create_exit, final_msg=f"borg create failed (exit {create_exit})")
+            job.set_result(create_exit, final_msg=f"borg create failed (exit {raw_create_exit})")
             result_code = create_exit
             return result_code
 

@@ -26,3 +26,11 @@ def test_retention_values_are_clamped_to_non_negative():
     assert cfg.keep_monthly == 0
     assert cfg.keep_yearly == 0
     assert cfg.max_runtime_hours == 0
+
+
+def test_signal_during_prune_aborts_maintenance(monkeypatch):
+    from runtime.lib.borg_runner import BorgRunner
+    runner = BorgRunner()
+    monkeypatch.setattr(runner, "prune", lambda prefix: -15)
+    monkeypatch.setattr(runner, "compact", lambda: sys.exit("compact ran after failed prune"))
+    assert runner.maintenance("synthetic") == 2

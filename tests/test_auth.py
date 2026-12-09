@@ -277,7 +277,8 @@ def test_admin_recovery_page_posts_token_to_public_api_and_shows_admin(tmp_path:
     assert "auth.recoveryAccount" in html
     assert "/api/auth/admin-recovery" in html
     assert "admin" in html
-    assert json.dumps(token) in html
+    assert token not in html
+    assert 'new URLSearchParams(window.location.search).get("token")' in html
     assert "current_password" not in html
 
 
