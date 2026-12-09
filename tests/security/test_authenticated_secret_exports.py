@@ -300,5 +300,5 @@ def test_secure_jobs_import_uses_guided_per_job_selection():
         assert transfer_labels["repositoryKeysExportRunningButton"]
         assert transfer_labels["importResultOverwrite"]
         assert transfer_labels["planJobOverwrite"]
-        assert transfer_labels["planPassphraseReplace"]
+        assert transfer_labels["planPassphraseKeep"]
         assert transfer_labels["passphraseIncluded"]

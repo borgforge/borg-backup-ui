@@ -1370,6 +1370,10 @@ New encrypted exports use a versioned, authenticated envelope. Wrong passwords a
 
 > **Import compatibility:** Job bundles v3/v4 require schema-5 jobs; secure job bundles secure-v3 and profile bundles v2 are accepted. Older inner formats are rejected. See [formats and limits](#163-export-formats-and-limits). Borg archives remain usable independently.
 
+Imported SMB credentials, SSH keys and repository passphrases use local file names under the data directory's `secrets` folder. Source paths are never used as write destinations. Existing profiles with custom paths keep their files. Check the profile mapping and local path if files were skipped.
+
+**Job import:** Choosing Overwrite for a job never replaces an existing passphrase. The import identifies repositories with conflicts. Check access before the next backup. Skipped jobs do not import credentials unless another imported job uses the same repository. Credentials-only imports follow the job selection.
+
 ### 9.11 Advanced
 
 ![Settings - Advanced](../assets/en/current/settings-advanced.png)

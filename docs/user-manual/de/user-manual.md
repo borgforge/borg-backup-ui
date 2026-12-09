@@ -1385,6 +1385,10 @@ Neue verschlüsselte Exporte verwenden eine versionierte, authentifizierte Hüll
 
 > **Import-Kompatibilität:** Unterstützt werden Jobpakete v3/v4 mit Job-Schema 5, sichere Jobpakete secure-v3 und Profilpakete v2. Ältere innere Formate werden abgelehnt. [Die Formattabelle](#163-exportformate-und-grenzen) nennt Inhalte und getrennt nötige Sicherungen. Borg-Archive bleiben unabhängig davon verwendbar.
 
+Beim Import erhalten SMB-Zugangsdaten, SSH-Schlüssel und Repository-Passphrasen lokale Dateinamen im Verzeichnis `secrets` des Datenverzeichnisses. Die Pfade des Quellsystems sind keine Schreibziele. Bestehende Profile mit abweichenden eigenen Pfaden behalten ihre Dateien. Prüfe bei übersprungenen Dateien die Profilzuordnung und den lokalen Pfad.
+
+**Job-Import:** Auch „Überschreiben“ für einen Job ersetzt keine vorhandene Passphrase. Bei einem Konflikt nennt der Import die betroffenen Repositories. Prüfe deren Zugang vor dem nächsten Backup. Übersprungene Jobs importieren keine Zugangsdaten, außer ein anderer importierter Job verwendet dasselbe Repository. Beim reinen Import von Zugangsdaten gilt die Jobauswahl.
+
 ### 9.11 Erweitert
 
 ![Einstellungen - Erweitert](../assets/de/current/settings-advanced.png)
