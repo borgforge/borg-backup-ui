@@ -1156,6 +1156,12 @@ The **About** section shows the installed Borg Backup UI version, bundled BorgBa
 
 ![Settings - Users](../assets/en/current/settings-users.png)
 
+All signed-in users can manage their own account from the sidebar.
+
+- **Log out** ends only this browser session. If an error appears, try again.
+- **Change password** requires the current password and a new password of at least 12 characters. This session stays active and all other sessions for your account end.
+- **Sign out my sessions** asks for confirmation, then ends all your sessions including the current one. Only administrators can end other users' sessions.
+
 The **Users** section is visible when the application runs in user mode and the signed-in user has administrator rights.
 
 Functions:

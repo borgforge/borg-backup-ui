@@ -45,6 +45,7 @@
       "usernameExists": "Dieser Benutzername ist bereits vergeben.",
       "roleInvalid": "Bitte eine gültige Rolle auswählen.",
       "passwordTooShort": "Das Passwort muss mindestens 12 Zeichen enthalten.",
+      "currentPasswordInvalid": "Das aktuelle Passwort ist falsch.",
       "passwordMismatch": "Die Passwortbestätigung stimmt nicht überein.",
       "recoveryInvalid": "Der Wiederherstellungslink ist ungültig oder abgelaufen.",
       "setupNotRequired": "Die Erstkonfiguration ist nicht mehr erforderlich."
@@ -140,6 +141,7 @@
     "theme": "Theme",
     "themeLight": "Helles Theme",
     "themeDark": "Dunkles Theme",
+    "logoutFailed": "Abmeldung fehlgeschlagen. Bitte erneut versuchen.",
     "logout": "Abmelden"
   },
   "maintenanceMode": {

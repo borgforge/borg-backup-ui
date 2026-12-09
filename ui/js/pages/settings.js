@@ -6849,16 +6849,27 @@ async function deactivateUserFromRow(row) {
   }
 }
 
-async function changeOwnPasswordFromSettings() {
-  const currentUser = String(settingsState.authStatus?.current_user || '').trim();
+/**
+ * Change the signed-in user's password through the shared dialog.
+ * @param {string} feedbackId Visible message target in the sidebar or settings page.
+ * @param {string} currentUser Display name for the success message only.
+ * @returns {Promise<void>} Resolves after cancellation or request feedback.
+ */
+async function changeOwnPasswordFromSettings(feedbackId = 'users-msg', currentUser = settingsState.authStatus?.current_user) {
   const values = await _openSettingsDialog({
     title: settingsT('users.changePasswordTitle'),
     html: `
-      <div class="form-group"><label class="form-label">${settingsT('users.currentPassword')}</label><input id="pwd-current" class="form-input" type="password"></div>
-      <div class="form-group"><label class="form-label">${settingsT('users.newPassword')}</label><input id="pwd-new" class="form-input" type="password"></div>
-      <div class="form-group"><label class="form-label">${settingsT('users.confirmNewPassword')}</label><input id="pwd-new-confirm" class="form-input" type="password"></div>
+      <div class="form-group"><label for="pwd-current" class="form-label">${settingsT('users.currentPassword')}</label><input id="pwd-current" class="form-input" type="password" autocomplete="current-password"></div>
+      <div class="form-group"><label for="pwd-new" class="form-label">${settingsT('users.newPassword')}</label><input id="pwd-new" class="form-input" type="password" autocomplete="new-password"></div>
+      <div class="form-group"><label for="pwd-new-confirm" class="form-label">${settingsT('users.confirmNewPassword')}</label><input id="pwd-new-confirm" class="form-input" type="password" autocomplete="new-password"></div>
     `,
     confirmText: settingsT('users.changePassword'),
+    onOpen: ({ modal, addCleanup }) => {
+      modal.querySelector('#pwd-current').focus();
+      addCleanup(() => {
+        modal.querySelectorAll('input[type="password"]').forEach(field => { field.value = ''; });
+      });
+    },
     resolveValue: ({ modal }) => ({
       current_password: String(modal.querySelector('#pwd-current')?.value || ''),
       new_password: String(modal.querySelector('#pwd-new')?.value || ''),
@@ -6873,14 +6884,27 @@ async function changeOwnPasswordFromSettings() {
       body: JSON.stringify(values),
     });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data.ok) throw new Error(apiErrorMessage(data, res.status));
-    showMsg('users-msg', 'success', settingsT('users.passwordChanged', { name: currentUser || settingsT('users.currentUser') }));
+    if (!res.ok || !data.ok) {
+      const validation = new Map([
+        ['The current password is invalid', 'currentPasswordInvalid'],
+        ['The new password must contain at least 12 characters', 'passwordTooShort'],
+        ['The password confirmation does not match', 'passwordMismatch'],
+      ]);
+      const key = validation.get(data?.message);
+      throw new Error(key ? window.BBUI.components.i18n.t(`auth.errors.${key}`) : apiErrorMessage(data, res.status));
+    }
+    showMsg(feedbackId, 'success', settingsT('users.passwordChanged', { name: currentUser || settingsT('users.currentUser') }));
   } catch (err) {
-    showMsg('users-msg', 'error', settingsT('users.changePasswordError', { message: err.message }));
+    showMsg(feedbackId, 'error', settingsT('users.changePasswordError', { message: err.message }));
   }
 }
 
-async function logoutOwnSessionsFromSettings() {
+/**
+ * Confirm and end all sessions of the current account, then redirect to login.
+ * @param {string} feedbackId Visible message target for failures.
+ * @returns {Promise<void>} Resolves after cancellation or the sign-out request.
+ */
+async function logoutOwnSessionsFromSettings(feedbackId = 'users-msg') {
   const ok = await _openSettingsDialog({
     title: settingsT('users.logoutOwnTitle'),
     message: settingsT('users.logoutOwnMessage'),
@@ -6897,7 +6921,7 @@ async function logoutOwnSessionsFromSettings() {
     if (!res.ok || !data.ok) throw new Error(apiErrorMessage(data, res.status));
     window.location.href = '/login';
   } catch (err) {
-    showMsg('users-msg', 'error', settingsT('users.logoutError', { message: err.message }));
+    showMsg(feedbackId, 'error', settingsT('users.logoutError', { message: err.message }));
   }
 }
 

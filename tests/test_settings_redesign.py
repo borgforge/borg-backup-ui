@@ -2,6 +2,8 @@ from pathlib import Path
 import json
 import re
 
+import pytest
+
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -577,15 +579,15 @@ def test_editable_backup_conf_keys_are_part_of_runtime_schema() -> None:
     assert literal_keys <= schema_keys
 
 
-def test_user_creation_validation_in_both_languages():
-    """Exercise the actual settings form and translations in Chromium (#781)."""
+@pytest.mark.parametrize("script", ["user_creation_ui.cjs", "account_actions_ui.cjs"])
+def test_account_actions_in_both_languages(script):
+    """Exercise account forms and translations in Chromium (#781, #778)."""
     import shutil
     import subprocess
-    import pytest
 
     if not shutil.which("node") or subprocess.run([
         "node", "-e", "const {chromium}=require('playwright');"
         "process.exit(require('fs').existsSync(process.env.BBUI_CHROMIUM || chromium.executablePath()) ? 0 : 1)"
     ], capture_output=True).returncode:
-        pytest.skip("Playwright and Chromium are required for user creation checks")
-    subprocess.run(["node", "tests/user_creation_ui.cjs"], cwd=ROOT, check=True)
+        pytest.skip("Playwright and Chromium are required for account checks")
+    subprocess.run(["node", f"tests/{script}"], cwd=ROOT, check=True)

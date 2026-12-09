@@ -58,6 +58,8 @@
     const settingsNav = document.querySelector('.nav-item[data-page="settings"]');
     if (settingsNav) settingsNav.style.display = canSettings ? '' : 'none';
     _setHidden('#sidebar-system-health', !canSettings);
+    const signedIn = !!document.getElementById('auth-current-user')?.dataset.username;
+    document.getElementById('auth-own-actions')?.classList.toggle('hidden', !signedIn || maintenance);
 
     const viewerHint = t('permissions.viewerReadOnly');
     _setHidden('#jobs-new-btn, #jobs-empty-create-btn', isViewer);
@@ -266,13 +268,27 @@
         storageDeploySendInput();
       }
     });
+    document.getElementById('auth-password-btn')?.addEventListener('click', () => {
+      core()?.closeMobileNav?.();
+      changeOwnPasswordFromSettings('auth-feedback', document.getElementById('auth-current-user')?.dataset.username);
+    });
+    document.getElementById('auth-own-sessions-btn')?.addEventListener('click', () => {
+      core()?.closeMobileNav?.();
+      logoutOwnSessionsFromSettings('auth-feedback');
+    });
     document.getElementById('auth-logout-btn')?.addEventListener('click', async () => {
-      window.BBUI?.resourceMonitor?.stop();
+      core()?.closeMobileNav?.();
       try {
-        await fetch('/api/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        const response = await fetch('/api/auth/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        if (!response.ok || !(await response.json()).ok) {
+          showMsg('auth-feedback', 'error', t('sidebar.logoutFailed'));
+          return;
+        }
       } catch (_) {
-        // ignore and still redirect to login
+        showMsg('auth-feedback', 'error', t('sidebar.logoutFailed'));
+        return;
       }
+      window.BBUI?.resourceMonitor?.stop();
       window.location.href = '/login';
     });
 

@@ -255,6 +255,40 @@ body.wizard-modal-open {
   color: var(--text-muted);
   font-size: 12px;
 }
+.sidebar-account {
+  display: grid;
+  gap: 5px;
+  margin-bottom: 8px;
+}
+.sidebar-account .btn {
+  width: 100%;
+  justify-content: flex-start;
+  white-space: normal;
+  text-align: left;
+}
+.sidebar-account svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+#auth-own-actions .btn {
+  color: var(--text-secondary);
+  background: transparent;
+  border-color: transparent;
+}
+#auth-own-actions .btn:hover {
+  background: var(--bg-card-hover);
+}
+@media (min-width: 481px) and (max-width: 768px) {
+  .sidebar .sidebar-footer { display: block; padding: 8px; }
+  .sidebar-footer > :not(.sidebar-account), .sidebar-account span { display: none; }
+  .sidebar-account .btn { justify-content: center; padding: 10px 0; }
+}
 .sidebar-language {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
