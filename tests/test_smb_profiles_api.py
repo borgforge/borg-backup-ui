@@ -364,7 +364,7 @@ def test_passive_smb_status_http_auth_and_validation(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize('expired', [False, True])
-def test_passive_stream_does_not_reauthenticate_or_read_stores(monkeypatch, expired):
+def test_passive_stream_does_not_reread_unchanged_stores(monkeypatch, tmp_path, expired):
     import io
     import time
     from types import SimpleNamespace
@@ -372,7 +372,13 @@ def test_passive_stream_does_not_reauthenticate_or_read_stores(monkeypatch, expi
     import smb_profiles_api
 
     handler = app.BackupUIHandler.__new__(app.BackupUIHandler)
+    from api.auth_store import write_users_store
+    handler.config = {'BACKUP_SCRIPTS_DIR': str(tmp_path)}
+    handler._stream_session_id = 'mount-stream-test'
     handler.headers = {'Cookie': 'bbui_session=mount-stream-test'}
+    write_users_store(handler.config, {'users': [{'username': 'anna', 'role': 'viewer'}]})
+    identity = {'username': 'anna', 'role': 'viewer', 'session_version': None}
+    assert handler._session_matches_account(identity)
     handler._current_request_id = 'test'
     handler._refreshed_session_cookie = ''
     handler.wfile = io.BytesIO()
@@ -395,7 +401,7 @@ def test_passive_stream_does_not_reauthenticate_or_read_stores(monkeypatch, expi
     monkeypatch.setattr(app, '_read_sessions_store', forbidden)
     monkeypatch.setattr(app, 'time', SimpleNamespace(time=time.time, monotonic=time.monotonic, sleep=lambda _: None))
     monkeypatch.setattr(app.BackupUIHandler, '_UI_SESSIONS', {'mount-stream-test': {
-        'expires_at': time.time() + (-10 if expired else 100), 'created_at': time.time(),
+        **identity, 'expires_at': time.time() + (-10 if expired else 100), 'created_at': time.time(),
     }})
     handler._handle_smb_mount_status_stream('mount_path=/mnt/borg-backup-ui/smb/nas')
     output = handler.wfile.getvalue()
