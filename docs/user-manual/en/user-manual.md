@@ -281,6 +281,8 @@ Collapsed cards identify failures, warnings, skipped or cancelled runs by status
 
 An active Borg step is interrupted with SIGINT. If cancellation is requested while Docker containers or VMs are being stopped, the application first completes the stop operation already in progress. It then automatically restarts the containers or VMs that were running before the backup. Cancellation is no longer available during this recovery. If a container or VM cannot be restarted, the run ends as an error and **System Health & Migration** shows the pending runtime recovery item.
 
+If Docker stops only some of the targeted containers, the backup fails before archive creation. The job restarts the containers it stopped. If a restart fails, **System Health & Migration** lists the containers that still need attention.
+
 > **Note:** A controlled cancellation is stored as **Cancelled**. The application does not automatically run `borg check`, remove Borg locks, or repair a repository after cancellation. Review the log when Borg reports anything unusual and use repository maintenance deliberately.
 
 The live-log connection indicator describes the browser connection to the log stream, not the backup process result itself. After a short transport error the interface attempts to reconnect. Judge the run by its final status and stored log.

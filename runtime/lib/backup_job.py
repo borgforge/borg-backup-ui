@@ -594,21 +594,18 @@ class BackupJob:
         ``selected_names`` limits stopping, and None stops all containers.
         """
         if self.docker_manager is not None:
+            log_file = str(self.config.log_file)
+            before_stop = self._record_docker_recovery_state
             if exclude_names is not None:
                 self._docker_stop_result = self.docker_manager.stop_except_selected(
-                    exclude_names,
-                    str(self.config.log_file),
+                    exclude_names, log_file, before_stop=before_stop,
                 )
             elif selected_names is None:
-                self._docker_stop_result = self.docker_manager.stop_all(
-                    str(self.config.log_file)
-                )
+                self._docker_stop_result = self.docker_manager.stop_all(log_file, before_stop=before_stop)
             else:
                 self._docker_stop_result = self.docker_manager.stop_selected(
-                    selected_names,
-                    str(self.config.log_file),
+                    selected_names, log_file, before_stop=before_stop,
                 )
-            self._record_docker_recovery_state()
             if self.workflow is not None:
                 result = self._docker_stop_result
                 self.workflow.update("stop_docker", details={"target_count": result.count_before,
@@ -707,10 +704,13 @@ class BackupJob:
                 if start_result.success
                 else f"{len(start_result.failed_ids)} Docker container(s) could not be restarted: {failed_names}."
             )
+            if set(start_result.failed_ids).intersection(self._docker_stop_result.pending_stop_ids):
+                message = f"Check Docker container(s) after a stop timeout: {failed_names}."
             self._mark_runtime_restarted(
                 self._docker_recovery_id,
                 success=bool(start_result.success),
                 message=message,
+                failed_ids=start_result.failed_ids,
             )
             if not start_result.success:
                 raise RuntimeRestartError(message)
@@ -1030,10 +1030,8 @@ class BackupJob:
         if errors:
             raise errors[0]
 
-    def _record_docker_recovery_state(self) -> None:
-        result = self._docker_stop_result
-        if result is None or not result.container_ids:
-            return
+    def _record_docker_recovery_state(self, result: "DockerStopResult") -> None:
+        """Persist the attempted targets before allowing the next Docker stop command."""
         try:
             from lib.runtime_recovery import record_runtime_stopped
         except ImportError:
@@ -1047,6 +1045,8 @@ class BackupJob:
         self._docker_recovery_id = record_runtime_stopped(
             self.config.runtime_recovery_file,
             kind="docker",
+            shutdown_intent=True,
+            entry_id=self._docker_recovery_id,
             targets=targets,
             job_name=self.config.job_name,
             job_id=self.config.job_id,
@@ -1054,6 +1054,7 @@ class BackupJob:
             backup_location=self.config.backup_location,
             log_file=str(self.config.log_file),
         )
+        self._docker_stop_result = result
         if self._docker_recovery_id:
             logger.info("Runtime recovery state recorded for Docker: %s", self._docker_recovery_id)
 
@@ -1081,7 +1082,8 @@ class BackupJob:
         if self._vm_recovery_id:
             logger.info("Runtime recovery state recorded for VMs: %s", self._vm_recovery_id)
 
-    def _mark_runtime_restarted(self, recovery_id: str, *, success: bool, message: str) -> None:
+    def _mark_runtime_restarted(self, recovery_id: str, *, success: bool, message: str,
+                                failed_ids: Optional[List[str]] = None) -> None:
         if not recovery_id:
             return
         try:
@@ -1091,6 +1093,7 @@ class BackupJob:
         mark_runtime_restarted(
             self.config.runtime_recovery_file,
             recovery_id,
+            failed_ids=failed_ids,
             success=success,
             message=message,
         )
