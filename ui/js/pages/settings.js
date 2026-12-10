@@ -4459,23 +4459,13 @@ async function importProfileSecretsPreviewSelectFile() {
   }
 }
 
-function settingsTransferProfileSecretStats(preview) {
-  const entries = Array.isArray(preview?.entries) ? preview.entries : [];
-  const settingsPreview = preview?.settings_preview || {};
-  const profiles = Number(settingsPreview?.profiles_total || 0);
-  const existing = entries.filter((row) => ['present_match', 'present_mismatch'].includes(String(row?.status || ''))).length;
-  const missing = entries.filter((row) => String(row?.status || '') === 'missing').length;
-  const invalid = entries.filter((row) => String(row?.status || '') === 'profile_missing').length;
-  return { entries: entries.length, profiles, existing, missing, invalid };
-}
-
 function renderSettingsProfileSecretsFileSummary(preview, fileName) {
-  const stats = settingsTransferProfileSecretStats(preview);
+  const included = (preview.file_checks || []).filter(row => row.package === 'included');
   return `<div class="settings-transfer-wizard-summary">
     <strong>${escHtml(fileName || settingsT('transfer.file'))}</strong>
     <span>${settingsT('transfer.profilesImportPackageSummary', {
-      profiles: stats.profiles,
-      entries: Number(preview?.count || stats.entries || 0),
+      profiles: Number(preview.settings_preview?.profiles_total || 0),
+      entries: included.length,
     })}</span>
   </div>`;
 }
@@ -4509,20 +4499,57 @@ function renderProfileSecretsImportKindStep(preview, fileName) {
   `;
 }
 
+/** Describe what the import will do for each file under the selected profile and overwrite policies. */
+function profileImportPlan(preview, scope, mode) {
+  return (preview.file_checks || []).map(row => {
+    const existing = row.profile_status === 'existing';
+    const createProfile = scope === 'profiles_secrets' && row.profile_status === 'new';
+    let action = 'skip';
+    if (row.package === 'included' && !row.custom_path && (existing || createProfile)) {
+      if (row.file_status === 'missing') action = 'create';
+      else if (['present_match', 'present_mismatch'].includes(row.file_status)) {
+        action = mode === 'overwrite' ? 'replace' : 'keep';
+      }
+    }
+    return { ...row, action, profileAction: existing ? 'existing' : createProfile ? 'new' : 'unavailable' };
+  });
+}
+
+/** Group the package and local checks by profile. Never render hashes or credential data. */
+function renderProfileImportChecks(plan) {
+  const groups = new Map();
+  for (const row of plan) {
+    const id = `${row.profile_type}:${row.profile_key}`;
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push(row);
+  }
+  const label = key => escHtml(settingsT(`transfer.fileCheck.${key}`));
+  const cell = (heading, text, tone = '') => `<span class="profile-check-cell"><small>${label(heading)}</small><span class="${tone ? 'ui-badge ui-badge--' + tone : ''}">${label(text)}</span></span>`;
+  return [...groups.values()].map(rows => {
+    const profile = rows[0];
+    const type = profile.profile_type === 'smb' ? 'SMB' : 'SSH';
+    return `<section class="profile-check-group">
+      <header><strong>${type} · ${escHtml(profile.profile_name)}</strong><span>${label(profile.profileAction)}</span></header>
+      ${rows.map(row => {
+        const warning = ['present_mismatch', 'unconfigured', 'unchecked', 'notFile', 'link'].includes(row.file_status) || (row.custom_path && row.file_status === 'missing');
+        const tone = warning ? 'warning' : row.file_status === 'present_match' ? 'success' : '';
+        return `<div class="profile-check-file">
+          <strong>${label(row.secret_type)}</strong>
+          ${cell('package', row.package, row.package === 'invalid' ? 'error' : '')}
+          ${cell('local', row.file_status, tone)}
+          ${cell('action', row.action, row.action === 'replace' ? 'warning' : row.action === 'create' ? 'info' : '')}
+          ${row.source_path && row.source_path !== row.target_path ? `<div class="profile-check-path"><span>${label('source')}</span> <code>${escHtml(row.source_path)}</code></div>` : ''}
+          ${row.target_path ? `<div class="profile-check-path"><span>${label(row.custom_path ? 'customPath' : 'target')}</span> <code>${escHtml(row.target_path)}</code></div>` : ''}
+        </div>`;
+      }).join('')}
+    </section>`;
+  }).join('');
+}
+
 function renderProfileSecretsImportActionStep(preview, fileName, scope) {
-  const stats = settingsTransferProfileSecretStats(preview);
   return `
     ${renderSettingsTransferStepHeader(2, settingsT('transfer.profilesWizardStepActionTitle'), settingsT('transfer.profilesWizardStepActionText'), 3)}
     ${renderSettingsProfileSecretsFileSummary(preview, fileName)}
-    <div class="settings-transfer-review-stats">
-      <div class="settings-transfer-stat-card state-profiles"><span>${settingsT('transfer.profile')}</span><strong>${stats.profiles}</strong><small>${settingsT('transfer.profilesWizardProfilesDetail')}</small></div>
-      <div class="settings-transfer-stat-card state-warning"><span>${settingsT('transfer.secret')}</span><strong>${stats.entries}</strong><small>${settingsT('transfer.profilesWizardSecretsDetail')}</small></div>
-      <div class="settings-transfer-stat-card ${stats.invalid ? 'state-error' : 'state-success'}"><span>${settingsT('transfer.checkOk')}</span><strong>${stats.invalid ? stats.invalid : 'OK'}</strong><small>${stats.invalid ? settingsT('transfer.profilesWizardInvalidDetail') : settingsT('transfer.profilesWizardOkDetail')}</small></div>
-    </div>
-    <div class="settings-transfer-info-box settings-transfer-info-box-profiles">
-      <strong>${settingsT('transfer.profilesWizardWhatImportsTitle')}</strong>
-      <span>${scope === 'profiles_secrets' ? settingsT('transfer.profilesWizardWhatImportsProfilesSecrets') : settingsT('transfer.profilesWizardWhatImportsSecretsOnly')}</span>
-    </div>
     <div class="settings-transfer-action-list">
       <div class="settings-transfer-job-picker-title">${settingsT('transfer.secretImportMode')}</div>
       <div class="settings-transfer-segmented">
@@ -4530,29 +4557,21 @@ function renderProfileSecretsImportActionStep(preview, fileName, scope) {
         <label><input type="radio" name="profile-secrets-file-mode" value="overwrite"><span>${settingsT('transfer.secretImportOverwriteExisting')}</span></label>
       </div>
     </div>
+    <div data-profile-file-checks aria-live="polite">${renderProfileImportChecks(profileImportPlan(preview, scope, 'skip'))}</div>
   `;
 }
 
 function renderProfileSecretsImportConfirmStep(preview, fileName, decision) {
-  const stats = settingsTransferProfileSecretStats(preview);
-  const overwrite = String(decision?.mode || '') === 'overwrite';
+  const plan = profileImportPlan(preview, decision.scope, decision.mode);
+  const replace = plan.filter(row => row.action === 'replace').length;
+  const create = plan.filter(row => row.action === 'create').length;
+  const skip = plan.filter(row => row.package !== 'omitted').length - replace - create;
   return `
     ${renderSettingsTransferStepHeader(3, settingsT('transfer.importStepConfirmTitle'), settingsT('transfer.profilesWizardConfirmText'), 3)}
     ${renderSettingsProfileSecretsFileSummary(preview, fileName)}
-    <div class="settings-transfer-review-stats">
-      <div class="settings-transfer-stat-card state-profiles"><span>${settingsT('transfer.profile')}</span><strong>${decision?.scope === 'profiles_secrets' ? stats.profiles : 0}</strong><small>${decision?.scope === 'profiles_secrets' ? settingsT('transfer.profilesWizardProfilesImported') : settingsT('transfer.profilesWizardProfilesUnchanged')}</small></div>
-      <div class="settings-transfer-stat-card state-warning"><span>${settingsT('transfer.secret')}</span><strong>${stats.entries}</strong><small>${overwrite ? settingsT('transfer.secretImportOverwriteExisting') : settingsT('transfer.secretImportSkipExisting')}</small></div>
-      <div class="settings-transfer-stat-card state-success"><span>${settingsT('transfer.checkOk')}</span><strong>OK</strong><small>${settingsT('transfer.profilesWizardOkDetail')}</small></div>
-    </div>
-    <div class="settings-transfer-plan-list">
-      <div class="settings-transfer-plan-row">
-        <header><span><strong>${settingsT('transfer.profilesWizardPlanProfilesTitle')}</strong><small>${decision?.scope === 'profiles_secrets' ? settingsT('transfer.profilesWizardWhatImportsProfilesSecrets') : settingsT('transfer.profilesWizardWhatImportsSecretsOnly')}</small></span><em>${decision?.scope === 'profiles_secrets' ? settingsT('transfer.settingsApplied') : settingsT('transfer.ignoreMode')}</em></header>
-      </div>
-      <div class="settings-transfer-plan-row">
-        <header><span><strong>${settingsT('transfer.profilesWizardPlanSecretsTitle')}</strong><small>${settingsT('transfer.profilesWizardSecretsPlan', { count: stats.entries })}</small></span><em>${overwrite ? settingsT('transfer.secretImportOverwriteExisting') : settingsT('transfer.secretImportSkipExisting')}</em></header>
-      </div>
-    </div>
-    ${overwrite ? `
+    <p class="profile-check-summary">${settingsT('transfer.fileCheck.summary', { create, replace, skip })}</p>
+    ${renderProfileImportChecks(plan)}
+    ${decision.mode === 'overwrite' && (replace || create) ? `
       <label class="settings-transfer-confirm-check">
         <input type="checkbox" data-settings-transfer-confirm-overwrite>
         <span>${settingsT('transfer.profilesOverwriteAck')}</span>
@@ -4574,6 +4593,15 @@ async function settingsTransferRunProfileSecretsWizard(preview, fileName) {
     title: settingsT('transfer.profilesImportTitle'),
     dialogClass: 'modal-transfer-wizard',
     html: renderProfileSecretsImportActionStep(preview, fileName, scope),
+    onOpen: ({ modal, addCleanup }) => {
+      const update = event => {
+        if (event.target.name !== 'profile-secrets-file-mode') return;
+        const plan = profileImportPlan(preview, scope, event.target.value);
+        modal.querySelector('[data-profile-file-checks]').innerHTML = renderProfileImportChecks(plan);
+      };
+      modal.addEventListener('change', update);
+      addCleanup(() => modal.removeEventListener('change', update));
+    },
     confirmText: settingsT('transfer.continue'),
     resolveValue: ({ modal }) => ({
       scope,
@@ -4581,11 +4609,13 @@ async function settingsTransferRunProfileSecretsWizard(preview, fileName) {
     }),
   });
   if (!action || typeof action !== 'object') return null;
+  const plan = profileImportPlan(preview, action.scope, action.mode);
+  const canApply = plan.some(row => row.profileAction === 'new' || ['create', 'replace'].includes(row.action));
   const confirmed = await _openSettingsDialog({
     title: settingsT('transfer.profilesImportTitle'),
     dialogClass: 'modal-transfer-wizard',
     html: renderProfileSecretsImportConfirmStep(preview, fileName, action),
-    confirmText: settingsT('transfer.startImport'),
+    confirmText: settingsT(canApply ? 'transfer.startImport' : 'transfer.fileCheck.close'),
     onOpen: ({ modal, okBtn, addCleanup }) => {
       const cb = modal.querySelector('[data-settings-transfer-confirm-overwrite]');
       const update = () => { if (cb) okBtn.disabled = !cb.checked; };
@@ -4596,7 +4626,7 @@ async function settingsTransferRunProfileSecretsWizard(preview, fileName) {
       update();
     },
   });
-  return confirmed ? action : null;
+  return confirmed && canApply ? action : null;
 }
 
 async function importProfileSecretsApplySelected(options = {}) {
@@ -4626,7 +4656,15 @@ async function importProfileSecretsApplySelected(options = {}) {
         .filter((r) => String(r.status) !== 'profile_missing' || !!(sp && sp.present))
         .map((r) => `${String(r.profile_type || '').toLowerCase()}:${String(r.profile_key || '').toLowerCase()}:${String(r.secret_type || '')}`);
     }
-    if (!selected.length) throw new Error(settingsT('transfer.noProfilesSelected'));
+    if (!selected.length) {
+      await _openSettingsDialog({
+        title: settingsT('transfer.profilesPreviewTitle'),
+        dialogClass: 'modal-transfer-wizard',
+        html: `<p>${settingsT('transfer.fileCheck.empty')}</p>${renderProfileImportChecks(profileImportPlan(preview, 'secrets_only', 'skip'))}`,
+        confirmText: settingsT('transfer.fileCheck.close'),
+      });
+      return;
+    }
     const decision = await settingsTransferRunProfileSecretsWizard(preview, options.fileName || settingsT('transfer.file'));
     if (!decision || typeof decision !== 'object') return;
     const settingsMode = decision.scope === 'profiles_secrets' ? 'merge' : 'ignore';

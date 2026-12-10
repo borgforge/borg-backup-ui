@@ -206,3 +206,78 @@ def test_no_replace_handles_concurrent_creation(tmp_path, monkeypatch):
     assert not transfer._write_import_secret(file, b"import")
     assert file.read_bytes() == b"concurrent"
     assert list(tmp_path.iterdir()) == [file]
+
+
+def test_profile_checks_show_package_and_custom_paths_without_reading_them(tmp_path, profiles, monkeypatch):
+    config = _config(tmp_path / "source")
+    (tmp_path / "source/key.pub").unlink()
+    monkeypatch.setattr(transfer, "_read_import_secret", lambda *_: pytest.fail("opened a custom path"))
+    preview = transfer.preview_profile_secrets_backup(config, PASSWORD, profiles)
+    checks = {row["secret_type"]: row for row in preview["file_checks"]}
+    private = checks["ssh_private_key"]
+    public = checks["ssh_public_key"]
+    assert private["file_status"] == "exists" and public["file_status"] == "missing"
+    assert private["target_path"] == str(tmp_path / "source/key")
+    assert public["target_path"] == str(tmp_path / "source/key.pub")
+    assert all(row["custom_path"] and row["package"] == "included" for row in checks.values())
+    assert all("content_b64" not in row and "local_sha256" not in row for row in checks.values())
+    assert not (tmp_path / "source/secrets").exists()
+
+
+@pytest.mark.parametrize("removed", ["key", "key.pub"])
+def test_profile_preview_names_omitted_ssh_files_and_checks_orphan_target(tmp_path, profiles, removed):
+    (tmp_path / "source" / removed).unlink()
+    payload = transfer.export_profile_secrets_backup(_config(tmp_path / "source"), PASSWORD)["payload_b64"]
+    target = tmp_path / "target"
+    managed = target / "secrets/.ssh-remote"
+    managed.parent.mkdir(parents=True)
+    managed.write_bytes(b"other")
+    preview = transfer.preview_profile_secrets_backup(_config(target), PASSWORD, payload)
+    checks = {row["secret_type"]: row for row in preview["file_checks"]}
+    private = checks["ssh_private_key"]
+    assert private["profile_status"] == "new"
+    assert private["target_path"] == str(managed)
+    assert private["source_path"] == str(tmp_path / "source/key")
+    assert not private["custom_path"]
+    assert private["package"] == ("included" if removed == "key.pub" else "omitted")
+    assert private["file_status"] == ("present_mismatch" if removed == "key.pub" else "exists")
+    assert checks["ssh_public_key"]["package"] == "omitted"
+    assert checks["ssh_public_key"]["file_status"] == "missing"
+    assert managed.read_bytes() == b"other"
+    assert not (target / "config/storages.json").exists()
+
+
+def test_profile_checks_compare_actual_bytes_and_report_invalid_records(tmp_path, profiles, monkeypatch):
+    config = _config(tmp_path / "target")
+    transfer.import_profile_secrets_backup(config, PASSWORD, profiles)
+    decode = transfer._decode_encrypted_json_payload
+
+    def change_file(plaintext):
+        payload = decode(plaintext)
+        for row in payload["files"]:
+            if row["secret_type"] == "ssh_private_key":
+                row["content_b64"] = base64.b64encode(b"changed").decode()
+            if row["secret_type"] == "ssh_public_key":
+                row["content_b64"] = "!"
+        return payload
+
+    monkeypatch.setattr(transfer, "_decode_encrypted_json_payload", change_file)
+    preview = transfer.preview_profile_secrets_backup(config, PASSWORD, profiles)
+    checks = {row["secret_type"]: row for row in preview["file_checks"]}
+    assert checks["ssh_private_key"]["file_status"] == "present_mismatch"
+    assert checks["ssh_public_key"]["package"] == "invalid"
+    assert checks["smb_cred"]["file_status"] == "present_match"
+
+
+def test_profile_import_preview_browser():
+    """Exercise the real dialog in German and English at desktop and mobile widths."""
+    import shutil
+    import subprocess
+    if not shutil.which("node"):
+        pytest.skip("Node.js is required for browser checks")
+    available = subprocess.run(["node", "-e", "const {chromium}=require('playwright');"
+                                "process.exit(require('fs').existsSync(process.env.BBUI_CHROMIUM || chromium.executablePath())?0:1)"],
+                               capture_output=True)
+    if available.returncode:
+        pytest.skip("Playwright and Chromium are required for browser checks")
+    subprocess.run(["node", "tests/profile_import_preview.cjs"], cwd=Path(__file__).resolve().parents[1], check=True)
