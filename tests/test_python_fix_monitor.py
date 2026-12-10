@@ -161,6 +161,18 @@ def test_deferred_issues_do_not_trigger_candidate_reads(state):
     assert fixes.discover([('planned', lock)], supplier, pep, [item], unexpected, monitor, unexpected) == []
 
 
+def test_fix_review_reuses_this_scans_cve_records():
+    lock, candidate, supplier, pep, response = release_inputs()
+    records = monitor.scan_cve_records([response, response])
+    result = fixes.discover([('stable', lock)], supplier, pep, [issue()],
+                            lambda _: pytest.fail('Redundant NVD read'), monitor,
+                            lambda *args: candidate, records)
+    assert len(result) == 1
+    cve = response['vulnerabilities'][0]['cve']
+    with pytest.raises(ValueError, match='Inconsistent NVD'):
+        monitor.scan_cve_records([response, {'vulnerabilities': [{'cve': {**cve, 'vulnStatus': 'Rejected'}}]}])
+
+
 def test_missing_cve_is_not_a_fix():
     lock, candidate, supplier, pep, _ = release_inputs()
     with pytest.raises(ValueError, match='Incomplete CVE'):

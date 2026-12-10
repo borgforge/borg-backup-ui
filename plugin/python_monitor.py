@@ -530,16 +530,23 @@ def merge_findings(scoped: list[tuple[str, list[dict]]]) -> list[dict]:
     return list(grouped.values())
 
 
-def annotate_remediation(found: list, scoped: list, versions: list, responses: list) -> None:
+def scan_cve_records(responses) -> dict:
+    """Index CVE records from this scan, rejecting inconsistent copies across pages."""
+    records = {}
+    for response in responses:
+        for row in response['vulnerabilities']:
+            cve = row['cve']
+            if records.setdefault(cve['id'], cve) != cve:
+                raise ValueError('Inconsistent NVD records in component scan')
+    return records
+
+
+def annotate_remediation(found: list, scoped: list, versions: list, records: dict) -> None:
     """Explain positively evidenced fixed baselines while an older stable CVE remains open.
 
     Reuse complete NVD records from this scan. An absent result alone does not
     establish a fix and never closes an issue automatically.
     """
-    records = {}
-    for response in responses:
-        for row in response.get('vulnerabilities', []):
-            records[row['cve']['id']] = row['cve']
     affected = {scope: {item['key'] for item in items} for scope, items in scoped}
     engine = sys.modules[__name__]
     for item in found:
@@ -609,7 +616,8 @@ def run(apply: bool = False) -> dict:
         scoped.append((scope, found))
     with phase('baseline remediation assessment'):
         found = merge_findings(scoped)
-        annotate_remediation(found, scoped, versions, list(cache.values()))
+        records = scan_cve_records(cache.values())
+        annotate_remediation(found, scoped, versions, records)
     candidates = {}
 
     def candidate_inventory(lock, supplier, version, root):
@@ -636,7 +644,8 @@ def run(apply: bool = False) -> dict:
         return cached_request(url)
 
     with phase('fix candidate evidence'):
-        fixes = fix_monitor.discover(versions, supplier, pep, issues, fix_request, sys.modules[__name__], candidate_inventory)
+        fixes = fix_monitor.discover(versions, supplier, pep, issues, fix_request, sys.modules[__name__],
+                                     candidate_inventory, records)
     with phase('GitHub notification history'):
         notice = fix_monitor.notification(fixes, issues)
     notified = 0

@@ -277,6 +277,10 @@ Sources:
   disclosure and omit/unanalysed records; no monitor proves absence of bugs.
   CVE issues link to affected/fixed ranges and require feature/platform review.
 
+Fix reviews reuse complete CVE records already returned by the current component scan.
+Open issues whose records were absent still receive individual, rate-limited NVD
+lookups. Conflicting copies of one CVE abort the scan before issue writes.
+
 All sources must complete before writing any issues. Missing inventory coverage,
 source/schema errors and access failures are visible failed runs, never a quiet
 all-clear. No credentials go to upstream metadata endpoints. Only validated

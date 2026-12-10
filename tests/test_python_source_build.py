@@ -103,7 +103,7 @@ def test_fixed_planned_scope_does_not_hide_affected_stable():
     scoped = [('published stable', [detected]), ('planned source', [])]
     merged = monitor.merge_findings(scoped)
     monitor.annotate_remediation(merged, scoped, [('published stable',old),('planned source',fixed)],
-                                 [{'vulnerabilities':[{'cve':cve}]}])
+                                 {cve['id']: cve})
     assert len(merged) == 1
     assert 'Still affected stable' in merged[0]['text']
     assert 'Fix present by explicit advisory version bounds: sqlite 3.54.0' in merged[0]['text']
@@ -118,7 +118,7 @@ def test_absent_scan_result_does_not_claim_a_fix():
     scoped = [('stable',[detected]),('planned',[])]
     merged = monitor.merge_findings(scoped)
     monitor.annotate_remediation(merged, scoped, [('stable',old),('planned',old)],
-                                 [{'vulnerabilities':[{'cve':cve}]}])
+                                 {cve['id']: cve})
     assert 'Fix present' not in merged[0]['text']
 
 

@@ -293,12 +293,13 @@ def review_replacements(versions: list, supplier: dict, pep: dict, engine, inven
     return reviews
 
 
-def discover(versions: list, supplier: dict, pep: dict, issues: list, request, engine, inventory=candidate_inventory) -> list[dict]:
-    """Compare open CVEs with compatible newer builds; complete all reads before writes."""
+def discover(versions: list, supplier: dict, pep: dict, issues: list, request, engine, inventory=candidate_inventory,
+             scan_records=None) -> list[dict]:
+    """Compare open CVEs with newer builds, fetching only records absent from this scan."""
     opened = [(identifier, issue) for identifier, issue in security_issues(issues) if eligible(issue)]
     if not opened:
         return []
-    candidates, records, fixes = {}, {}, {}
+    candidates, records, fixes = {}, dict(scan_records or {}), {}
     for scope, lock in versions:
         releases = engine.release_findings(lock, pep, supplier, engine.date.today())
         builds = [item for item in releases if item['key'].startswith('release:build-')]
