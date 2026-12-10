@@ -374,7 +374,7 @@ def test_passive_stream_does_not_reread_unchanged_stores(monkeypatch, tmp_path, 
     handler = app.BackupUIHandler.__new__(app.BackupUIHandler)
     from api.auth_store import write_users_store
     handler.config = {'BACKUP_SCRIPTS_DIR': str(tmp_path)}
-    handler._stream_session_id = 'mount-stream-test'
+    handler._stream_uses_session = True
     handler.headers = {'Cookie': 'bbui_session=mount-stream-test'}
     write_users_store(handler.config, {'users': [{'username': 'anna', 'role': 'viewer'}]})
     identity = {'username': 'anna', 'role': 'viewer', 'session_version': None}
@@ -400,7 +400,7 @@ def test_passive_stream_does_not_reread_unchanged_stores(monkeypatch, tmp_path, 
     monkeypatch.setattr(app, '_read_users_store', forbidden)
     monkeypatch.setattr(app, '_read_sessions_store', forbidden)
     monkeypatch.setattr(app, 'time', SimpleNamespace(time=time.time, monotonic=time.monotonic, sleep=lambda _: None))
-    monkeypatch.setattr(app.BackupUIHandler, '_UI_SESSIONS', {'mount-stream-test': {
+    monkeypatch.setattr(app.BackupUIHandler, '_UI_SESSIONS', {app._session_digest('mount-stream-test'): {
         **identity, 'expires_at': time.time() + (-10 if expired else 100), 'created_at': time.time(),
     }})
     handler._handle_smb_mount_status_stream('mount_path=/mnt/borg-backup-ui/smb/nas')

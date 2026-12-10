@@ -22,7 +22,7 @@ for directory in (ROOT, ROOT / "api", ROOT / "runtime" / "lib"):
         sys.path.insert(0, str(directory))
 
 import history_api
-from api.auth_store import hash_password, write_sessions_store, write_users_store
+from api.auth_store import hash_password, session_digest, write_sessions_store, write_users_store
 from borg_backup_ui import BackupUIHandler, ThreadedHTTPServer
 
 
@@ -44,8 +44,8 @@ def logs(tmp_path, monkeypatch):
     conf = Path(config["BACKUP_SCRIPTS_DIR"]) / "config" / "backup.conf"
     conf.write_text(f'GLOBAL_LOG_DIR="{current}"\n', encoding="utf-8")
     now = time.time()
-    write_sessions_store(config, {"sessions": [
-        {"sid": f"test-{role}", "username": role, "role": role, "mode": "users", "session_version": None,
+    write_sessions_store(config, {"schema_version": 2, "sessions": [
+        {"sid_sha256": session_digest(f"test-{role}"), "username": role, "role": role, "mode": "users", "session_version": None,
          "created_at": now, "last_seen_at": now, "expires_at": now + 3600}
         for role in ("viewer", "admin")
     ]})

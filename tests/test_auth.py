@@ -18,6 +18,7 @@ from api.auth_store import (
     hash_password,
     parse_cookie_header,
     read_sessions_store,
+    session_digest,
     read_users_store,
     verify_password_hash,
     write_sessions_store,
@@ -102,10 +103,10 @@ def test_setup_page_uses_shared_language_preference_and_localized_error_codes():
 def test_auth_store_writes_users_and_sessions_atomically(tmp_path: Path):
     cfg = {"BACKUP_SCRIPTS_DIR": str(tmp_path)}
     write_users_store(cfg, {"schema_version": 1, "users": [{"username": "admin"}]})
-    write_sessions_store(cfg, {"schema_version": 1, "sessions": [{"sid": "s1"}]})
+    write_sessions_store(cfg, {"schema_version": 2, "sessions": [{"sid_sha256": session_digest("s1")}]})
 
     assert read_users_store(cfg)["users"][0]["username"] == "admin"
-    assert read_sessions_store(cfg)["sessions"][0]["sid"] == "s1"
+    assert read_sessions_store(cfg)["sessions"][0]["sid_sha256"] == session_digest("s1")
     assert (tmp_path / "config" / "users.json").stat().st_mode & 0o777 == 0o600
     assert (tmp_path / "config" / "sessions.json").stat().st_mode & 0o777 == 0o600
 
@@ -126,7 +127,7 @@ def test_admin_recovery_resets_existing_admin_and_invalidates_sessions(tmp_path:
         }],
         "security": {"session_timeout_minutes": 30, "password_policy": {"min_length": 12}},
     })
-    write_sessions_store(cfg, {"schema_version": 1, "sessions": [{"sid": "s1", "username": "admin"}]})
+    write_sessions_store(cfg, {"schema_version": 2, "sessions": [{"sid_sha256": session_digest("s1"), "username": "admin"}]})
 
     result = recover_admin_access(cfg, "Admin", "new-password-value")
 
@@ -200,7 +201,7 @@ def test_admin_recovery_token_resets_password_once_without_storing_plain_token(t
         }],
         "security": {"session_timeout_minutes": 30, "password_policy": {"min_length": 12}},
     })
-    write_sessions_store(cfg, {"schema_version": 1, "sessions": [{"sid": "s1", "username": "admin"}]})
+    write_sessions_store(cfg, {"schema_version": 2, "sessions": [{"sid_sha256": session_digest("s1"), "username": "admin"}]})
 
     token_result = create_admin_recovery_token(cfg, "admin")
     token = token_result["token"]
@@ -836,14 +837,14 @@ def test_ui_session_expired_is_invalid_and_removed():
     h._session_idle_timeout_seconds = lambda: 1800
     h._session_absolute_timeout_seconds = lambda: 43200
     BackupUIHandler._UI_SESSIONS = {
-        "sid-expired": {
+        session_digest("sid-expired"): {
             "created_at": time.time() - 7200,
             "expires_at": time.time() - 5,
             "last_seen_at": time.time() - 60,
         }
     }
     assert h._is_ui_session_valid() is False
-    assert "sid-expired" not in BackupUIHandler._UI_SESSIONS
+    assert session_digest("sid-expired") not in BackupUIHandler._UI_SESSIONS
 
 
 def test_valid_ui_session_refreshes_browser_cookie(tmp_path):
@@ -857,7 +858,7 @@ def test_valid_ui_session_refreshes_browser_cookie(tmp_path):
     h._session_absolute_timeout_seconds = lambda: 43200
     now = time.time()
     BackupUIHandler._UI_SESSIONS = {
-        "sid-active": {
+        session_digest("sid-active"): {
             "username": "anna", "role": "viewer", "session_version": None,
             "created_at": now - 60,
             "expires_at": now + 60,
@@ -868,7 +869,7 @@ def test_valid_ui_session_refreshes_browser_cookie(tmp_path):
     assert h._is_ui_session_valid() is True
     assert "bbui_session=sid-active" in h._refreshed_session_cookie
     assert "Max-Age=900" in h._refreshed_session_cookie
-    assert BackupUIHandler._UI_SESSIONS["sid-active"]["expires_at"] > now + 800
+    assert BackupUIHandler._UI_SESSIONS[session_digest("sid-active")]["expires_at"] > now + 800
 
 
 def test_validate_target_dir_rejects_path_outside_allowed_roots(tmp_path: Path, monkeypatch):
@@ -981,7 +982,7 @@ def test_unchanged_permissions_keep_session_but_legacy_session_needs_login(signe
     admin._read_json_body = lambda: {"username": "anna", "enabled": True, "role": "operator"}
     admin._put_auth_user_update()
     assert first._is_ui_session_valid()
-    del BackupUIHandler._UI_SESSIONS[second._session_id()]["session_version"]
+    del BackupUIHandler._UI_SESSIONS[session_digest(second._session_cookie())]["session_version"]
     assert second._is_ui_session_valid() is False
 
 
@@ -1093,3 +1094,72 @@ def test_failed_logout_preserves_session_for_retry(signed_in_accounts, monkeypat
         assert status == 500 and not cookies
         assert first._is_ui_session_valid() and second._is_ui_session_valid()
         assert unrelated._is_ui_session_valid()
+
+
+def test_session_digest_is_not_a_credential_after_restart(signed_in_accounts, tmp_path):
+    import hashlib
+
+    first, second, admin = signed_in_accounts
+    raw = first._session_cookie()
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    stored = (tmp_path / "config/sessions.json").read_text()
+    assert json.loads(stored)["schema_version"] == 2
+    assert {row["sid_sha256"] for row in json.loads(stored)["sessions"]} == {
+        session_digest(handler._session_cookie()) for handler in (first, second, admin)
+    }
+    assert '"sid"' not in stored and raw not in stored
+    assert digest in BackupUIHandler._UI_SESSIONS and raw not in repr(BackupUIHandler._UI_SESSIONS)
+    BackupUIHandler._UI_SESSIONS.clear()
+    first.headers["Cookie"] = f"bbui_session={digest}"
+    assert not first._is_ui_session_valid()
+    first.headers["Cookie"] = f"bbui_session={raw}"
+    assert first._is_ui_session_valid()
+    assert first._refreshed_session_cookie.startswith(f"bbui_session={raw};")
+    status = json.dumps(first._get_auth_status())
+    assert raw not in status and digest not in status
+    first._post_auth_logout()
+    BackupUIHandler._UI_SESSIONS.clear()
+    assert not first._is_ui_session_valid()
+    assert second._is_ui_session_valid() and admin._is_ui_session_valid()
+
+
+def test_session_store_rejects_plaintext_and_malformed_digests(tmp_path):
+    config = {"BACKUP_SCRIPTS_DIR": str(tmp_path)}
+    path = tmp_path / "config/sessions.json"
+    write_sessions_store(config, {"schema_version": 2, "sessions": []})
+    before = path.read_bytes()
+    for row in [{"sid": "synthetic"}, {"sid_sha256": "x" * 64},
+                {"sid_sha256": session_digest("test"), "sid": "synthetic"}]:
+        with pytest.raises(ValueError, match="Invalid browser session store"):
+            write_sessions_store(config, {"schema_version": 2, "sessions": [row]})
+        assert path.read_bytes() == before
+
+
+def test_failed_login_write_does_not_add_a_live_session(signed_in_accounts, monkeypatch):
+    first, _, _ = signed_in_accounts
+    before = set(BackupUIHandler._UI_SESSIONS)
+    first._extra_response_headers = []
+
+    def fail_write(*args):
+        raise OSError("Session store unavailable")
+
+    monkeypatch.setattr("borg_backup_ui._write_sessions_store", fail_write)
+    with pytest.raises(OSError):
+        first._post_auth_login()
+    assert not first._extra_response_headers
+    assert set(BackupUIHandler._UI_SESSIONS) == before
+
+
+def test_session_credentials_are_masked_in_diagnostics(capsys):
+    from api.security_utils import mask_secrets
+    from api.support_bundle_api import sanitize_data, sanitize_text
+    from borg_backup_ui import _log
+
+    marker = "synthetic-cookie-value"
+    for text in [f"Cookie: bbui_session={marker}; other=1", f"sid={marker}",
+                 json.dumps({"sid": marker}), f"/some-path?session_id={marker}&x=1"]:
+        assert marker not in mask_secrets(text)
+        assert marker not in sanitize_text(text)
+        _log(text)
+    assert marker not in capsys.readouterr().out
+    assert marker not in json.dumps(sanitize_data({"sessions": [{"sid": marker, "bbui_session": marker}]}))
