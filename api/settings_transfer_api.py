@@ -13,6 +13,8 @@ import hashlib
 import hmac
 import json
 import os
+import re
+import stat
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
@@ -402,20 +404,19 @@ def _job_preview_rows(config: dict, bundle: dict) -> list[dict]:
         pp = pp_meta.get(repository_key) if isinstance(pp_meta.get(repository_key), dict) else {}
         pp_status = "unknown"
         pp_local = None
-        if pp:
-            pth = str(pp.get("path") or "").strip()
-            if pth:
-                lf = Path(pth)
-                if lf.exists() and lf.is_file():
-                    lb = lf.read_bytes()
-                    lhash = hashlib.sha256(lb).hexdigest()
-                    pp_local = {"path": str(lf), "sha256": lhash, "size": len(lb)}
-                    if pp.get("sha256"):
-                        pp_status = "present_match" if pp.get("sha256") == lhash else "present_mismatch"
-                    else:
-                        pp_status = "present"
-                else:
-                    pp_status = "missing"
+        target_path = ""
+        if pp and repository_key:
+            lf = _import_secret_path(config, repository_key, "passphrase")
+            target_path = str(lf)
+            lb = _read_import_secret(lf)
+            if lb is None:
+                pp_status = "missing"
+            else:
+                lhash = hashlib.sha256(lb).hexdigest()
+                pp_local = {"path": str(lf), "sha256": lhash, "size": len(lb)}
+                pp_status = "present"
+                if pp.get("sha256"):
+                    pp_status = "present_match" if pp.get("sha256") == lhash else "present_mismatch"
         rows.append({
             "job_key": src_key,
             "name": str(raw.get("name") or src_key),
@@ -433,7 +434,7 @@ def _job_preview_rows(config: dict, bundle: dict) -> list[dict]:
             "schedule": schedule if isinstance(schedule, dict) else {},
             "conflict": conflict,
             "suggested_mode": "overwrite" if conflict == "exists" else "skip",
-            "passphrase": {"status": pp_status, "bundle": pp, "local": pp_local},
+            "passphrase": {"status": pp_status, "bundle": pp, "local": pp_local, "target_path": target_path},
         })
     return sorted(rows, key=lambda row: row["name"].casefold())
 
@@ -549,6 +550,13 @@ def _apply_settings_payload(
     if not isinstance(incoming_payload, dict):
         return False, {"mode": settings_mode, "applied": 0, "conflicts": 0}, None
 
+    incoming_payload = dict(incoming_payload)
+    for scope in ("smb", "storage"):
+        field = f"{scope}_profiles"
+        rows = incoming_payload.get(field, [])
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            raise ConfigurationExportError()
+        incoming_payload[field] = [_local_profile(config, scope, row) for row in rows]
     current = _canonical_profile_payload(config)
     per_mode = per_profile_mode if isinstance(per_profile_mode, dict) else {}
     in_usb = _normalize_profiles_by_key(incoming_payload.get("usb_profiles") if isinstance(incoming_payload.get("usb_profiles"), list) else [], "usb")
@@ -570,6 +578,7 @@ def _apply_settings_payload(
         return True, {"mode": "replace", "applied": len(in_usb) + len(in_smb) + len(in_storage), "conflicts": 0}, backup_path
 
     # merge
+    renamed_profiles = {}
     applied = 0
     conflicts = 0
 
@@ -600,7 +609,9 @@ def _apply_settings_payload(
                     new_key = f"{key}_{idx}"
                 renamed = dict(row)
                 renamed["key"] = new_key
-                out[new_key] = renamed
+                renamed_profiles[f"{scope}:{key}"] = new_key
+                renamed.pop("storage_key", None)
+                out[new_key] = _local_profile(config, scope, renamed)
                 applied += 1
                 continue
             # skip
@@ -619,7 +630,10 @@ def _apply_settings_payload(
     if next_payload != current:
         backup_path = _backup_settings_snapshot(config, reason="Settings-Import merge")
         _write_canonical_profile_payload(config, next_payload)
-        return True, {"mode": "merge", "applied": applied, "conflicts": conflicts}, backup_path
+        report = {"mode": "merge", "applied": applied, "conflicts": conflicts}
+        if renamed_profiles:
+            report["renamed"] = renamed_profiles
+        return True, report, backup_path
     return False, {"mode": "merge", "applied": applied, "conflicts": conflicts}, None
 
 
@@ -681,13 +695,15 @@ def _apply_repository_inventory(config: dict, bundle: dict, jobs: list[dict], dr
         )
         if existing and existing_identity != incoming_identity:
             raise ValueError(f"Repository key conflict: {key}")
+        if not existing and repository.get("passphrase_ref"):
+            repository["passphrase_ref"] = str(_import_secret_path(config, key, "passphrase"))
         repositories_by_key.setdefault(key, repository)
 
     missing = sorted(key for key in referenced_repository_keys if key not in repositories_by_key)
     if missing:
         raise ValueError(f"Imported jobs reference missing repositories: {', '.join(missing)}")
 
-    if not dry_run:
+    if not dry_run and jobs:
         write_storage_store(config, {"storages": list(storages_by_key.values())})
         write_repository_store(config, {"repositories": list(repositories_by_key.values())})
     return {
@@ -719,11 +735,6 @@ def _import_jobs_bundle_locked(
 
     selected_set = set(str(x).strip() for x in (selected_jobs or []) if str(x).strip())
     jobs = _canonical_import_jobs(jobs, selected_set or None)
-    inventory_jobs = [
-        row for row in jobs
-        if isinstance(row, dict) and (not selected_set or str(row.get("job_key") or "").strip() in selected_set)
-    ]
-    inventory_report = _apply_repository_inventory(config, bundle, inventory_jobs, True)
 
     jobs_dir = _jobs_dir(config)
     existing_files = {p.stem for p in jobs_dir.glob("*.json")}
@@ -732,7 +743,8 @@ def _import_jobs_bundle_locked(
     applied_jobs: List[Tuple[str, dict]] = []
     schedule_updates: Dict[str, dict] = {}
     current_jobs = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in jobs_dir.glob("*.json")}
-    source_keys = [str(row.get("job_key") or "") for row in inventory_jobs]
+    source_keys = [str(row.get("job_key") or "").strip() for row in jobs
+                   if not selected_set or str(row.get("job_key") or "").strip() in selected_set]
     if len(set(source_keys)) != len(source_keys):
         raise ValueError("Duplicate job identity in import bundle")
 
@@ -773,6 +785,8 @@ def _import_jobs_bundle_locked(
             schedule_updates[final_key] = schedules[src_key]
         report.append({"job_key": src_key, "new_job_key": final_key, "status": action, "mode": mode_job})
 
+    inventory_jobs = [job for _, job in applied_jobs]
+    inventory_report = _apply_repository_inventory(config, bundle, inventory_jobs, True)
     from archive_prefix import validate_prefix_ownership
     final_jobs = {**current_jobs, **dict(applied_jobs)}
     for _, candidate in applied_jobs:
@@ -984,23 +998,111 @@ def _profile_maps(settings_payload: dict) -> tuple[dict[str, dict], dict[str, di
     return smb, storage
 
 
-def _target_path_for_profile_secret(
-    profile_type: str,
-    secret_type: str,
-    profile_key: str,
-    smb_map: dict[str, dict],
-    storage_map: dict[str, dict],
-) -> str:
-    if profile_type == "smb" and secret_type == "smb_cred":
-        row = smb_map.get(profile_key) or {}
-        return str(row.get("password_file") or "").strip() or str(_default_smb_secret_file(profile_key))
-    if profile_type == "storage" and secret_type in {"ssh_private_key", "ssh_public_key"}:
-        row = storage_map.get(profile_key) or {}
-        base = str(row.get("ssh_key_path") or "").strip()
-        if not base:
-            return ""
-        return base if secret_type == "ssh_private_key" else f"{base}.pub"
-    return ""
+class ImportSecretTargetError(ValueError):
+    """Report a rejected local credential destination without disclosing paths."""
+
+    api_code = "import_secret_target_invalid"
+
+    def __init__(self):
+        super().__init__("Check the profile or repository key and the local secrets directory. Symbolic links are not allowed.")
+
+
+def _import_secret_path(config: dict, key: str, kind: str) -> Path:
+    """Derive a single local filename from an identity, never from an export path."""
+    if not re.fullmatch(r"[a-zA-Z0-9_-]+", key):
+        raise ImportSecretTargetError()
+    names = {
+        "smb_cred": f".smb-{key}.cred",
+        "ssh_private_key": f".ssh-{key}",
+        "ssh_public_key": f".ssh-{key}.pub",
+        "passphrase": f".borg-passphrase-{key}",
+    }
+    target = resolve_data_root(config) / "secrets" / names[kind]
+    if len(target.name) > 255 or target.parent.is_symlink() or target.is_symlink() or (target.exists() and not target.is_file()):
+        raise ImportSecretTargetError()
+    return target
+
+
+def _read_import_secret(target: Path) -> bytes | None:
+    """Read a managed regular file without following links. Missing files return None."""
+    try:
+        directory = os.open(target.parent, os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            fd = os.open(target.name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=directory)
+            with os.fdopen(fd, "rb") as stream:
+                if not stat.S_ISREG(os.fstat(fd).st_mode):
+                    raise ImportSecretTargetError()
+                return stream.read()
+        finally:
+            os.close(directory)
+    except FileNotFoundError:
+        return None
+
+
+def _publish_new_secret(directory: int, staging: str, name: str) -> None:
+    """Publish without replacing a concurrent file, including on Linux FAT volumes."""
+    import ctypes
+
+    rename = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
+    if rename is None:
+        os.link(staging, name, src_dir_fd=directory, dst_dir_fd=directory)
+        return
+    # RENAME_NOREPLACE works on Unraid flash drives without hard links.
+    rename.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    if rename(directory, os.fsencode(staging), directory, os.fsencode(name), 1):
+        error = ctypes.get_errno()
+        raise OSError(error, os.strerror(error))
+
+
+def _write_import_secret(target: Path, content: bytes, *, overwrite: bool = False) -> bool:
+    """Atomically publish a protected file relative to a pinned secrets directory.
+
+    Return False if a no-replace import encounters an existing entry. Only the
+    explicit profile overwrite mode may replace a file. Propagate I/O errors.
+    """
+    target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    directory = os.open(target.parent, os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        staging = f".import-{os.urandom(16).hex()}"
+        fd = os.open(staging, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600, dir_fd=directory)
+        try:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(content)
+                stream.flush()
+                os.fsync(stream.fileno())
+            if overwrite:
+                os.replace(staging, target.name, src_dir_fd=directory, dst_dir_fd=directory)
+            else:
+                try:
+                    _publish_new_secret(directory, staging, target.name)
+                except FileExistsError:
+                    return False
+            os.fsync(directory)
+            return True
+        finally:
+            try:
+                os.unlink(staging, dir_fd=directory)
+            except FileNotFoundError:
+                pass
+    finally:
+        os.close(directory)
+
+
+def _local_profile(config: dict, scope: str, row: dict) -> dict:
+    """Bind imported credentials to the local profile identity, including renamed profiles."""
+    key = str(row.get("key") or "").strip().lower()
+    if scope == "smb":
+        return {**row, "password_file": str(_import_secret_path(config, key, "smb_cred"))}
+    if scope == "storage" and row.get("ssh_key_path"):
+        return {**row, "ssh_key_path": str(_import_secret_path(config, key, "ssh_private_key"))}
+    return row
+
+
+def _profile_target(config: dict, scope: str, key: str, kind: str) -> Path:
+    """Validate the profile/file pairing before inspecting local credentials."""
+    if (scope, kind) not in {("smb", "smb_cred"), ("storage", "ssh_private_key"), ("storage", "ssh_public_key")}:
+        raise ImportSecretTargetError()
+    return _import_secret_path(config, key, kind)
 
 
 def _canonical_json_bytes(value: dict) -> bytes:
@@ -1564,6 +1666,11 @@ def import_jobs_bundle_encrypted(
     import_passphrases: bool = True,
     import_borg_keys: bool = False,
 ) -> dict:
+    """Import selected jobs and associated credentials, preserving local passphrases.
+
+    A dry run skips credentials. The result lists repository keys with conflicts
+    in passphrase_conflicts. Credentials-only mode honors the source job selection.
+    """
     enc = _decode_encrypted_export_payload(payload_b64)
     plaintext, encryption_format = _decrypt_encrypted_export(enc, str(password or ""))
     payload = _decode_encrypted_json_payload(plaintext)
@@ -1574,18 +1681,6 @@ def import_jobs_bundle_encrypted(
     passphrase_files = payload.get("passphrase_files") if isinstance(payload.get("passphrase_files"), dict) else {}
     key_files = payload.get("key_files") if isinstance(payload.get("key_files"), dict) else {}
     borg_key_exports = payload.get("borg_key_exports") if isinstance(payload.get("borg_key_exports"), dict) else {}
-    selected_repository_keys: set[str] = set()
-    selected_set = set(str(x).strip() for x in (selected_jobs or []) if str(x).strip())
-    if selected_set:
-        for job in bundle.get("jobs") if isinstance(bundle.get("jobs"), list) else []:
-            if not isinstance(job, dict):
-                continue
-            if str(job.get("job_key") or "").strip() not in selected_set:
-                continue
-            repository_key = str(job.get("repository_key") or "").strip()
-            if repository_key:
-                selected_repository_keys.add(repository_key)
-
     # Secure jobs import intentionally ignores settings payload.
     bundle = dict(bundle)
     bundle.pop("settings_payload", None)
@@ -1612,35 +1707,43 @@ def import_jobs_bundle_encrypted(
             "settings_backup": None,
         }
 
+    # Only jobs actually applied may supply secrets. A credentials-only restore
+    # instead follows the explicit selection, even when it matches no jobs.
+    selected = {str(key).strip() for key in selected_jobs or [] if str(key).strip()}
+    if import_jobs:
+        selected = {row["job_key"] for row in result["report"] if row.get("new_job_key")}
+    selected_repository_keys = {
+        str(job.get("repository_key") or "").strip() for job in bundle["jobs"]
+        if (not import_jobs and not selected) or str(job.get("job_key") or "").strip() in selected
+    }
+    selected_repository_keys.discard("")
     restored = 0
+    conflicts = []
     if not dry_run and import_passphrases and passphrase_files:
         from repositories_api import read_repository_store
         repositories = {
             str(row.get("repository_key") or "").strip(): row
             for row in read_repository_store(config).get("repositories", [])
         }
-        for repository_key, raw_file in passphrase_files.items():
-            if selected_repository_keys and str(repository_key or "").strip() not in selected_repository_keys:
-                continue
-            pf = raw_file if isinstance(raw_file, dict) else None
-            if not pf:
-                continue
-            repository = repositories.get(str(repository_key or "").strip())
+        for key in sorted(selected_repository_keys.intersection(passphrase_files)):
+            repository = repositories.get(key)
             if not repository:
                 continue
-            pp_path = str(repository.get("passphrase_ref") or "").strip()
-            if not pp_path:
-                continue
+            target = _import_secret_path(config, key, "passphrase")
+            entry = passphrase_files[key]
             try:
-                content = base64.b64decode(str(pf.get("content_b64") or "").encode("ascii"), validate=False)
-            except Exception:
+                content = base64.b64decode(entry.get("content_b64", ""), validate=True)
+            except (AttributeError, TypeError, ValueError):
+                content = b""
+            if not content or str(target) != repository.get("passphrase_ref"):
+                conflicts.append(key)
                 continue
-            target = Path(pp_path)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(content)
-            os.chmod(target, 0o600)
-            restored += 1
+            if _write_import_secret(target, content):
+                restored += 1
+            elif _read_import_secret(target) != content:
+                conflicts.append(key)
     result["restored_passphrases"] = restored
+    result["passphrase_conflicts"] = conflicts
     restored_keys = 0
     if not dry_run and import_passphrases and key_files:
         from borg_key_store import ensure_borg_keys_dir, find_key_file, repository_id_from_key_file
@@ -1653,7 +1756,7 @@ def import_jobs_bundle_encrypted(
         }
         changed = False
         for repository_key, raw_file in key_files.items():
-            if selected_repository_keys and str(repository_key or "").strip() not in selected_repository_keys:
+            if repository_key not in selected_repository_keys:
                 continue
             key_row = raw_file if isinstance(raw_file, dict) else {}
             repository = repositories.get(str(repository_key or "").strip())
@@ -1694,7 +1797,7 @@ def import_jobs_bundle_encrypted(
         from repositories_api import import_repository_key
 
         for repository_key, raw_file in borg_key_exports.items():
-            if selected_repository_keys and str(repository_key or "").strip() not in selected_repository_keys:
+            if repository_key not in selected_repository_keys:
                 continue
             key_row = raw_file if isinstance(raw_file, dict) else {}
             if not key_row.get("exists"):
@@ -1783,23 +1886,21 @@ def preview_profile_secrets_backup(config: dict, password: str, payload_b64: str
         ptype = str(m.get("profile_type") or "").strip().lower()
         pkey = str(m.get("profile_key") or "").strip().lower()
         stype = str(m.get("secret_type") or "").strip()
-        target_path = str(m.get("target_path") or "").strip()
         source_sha = str(m.get("sha256") or "").strip()
         profile_exists = (pkey in smb_keys) if ptype == "smb" else (pkey in storage_keys if ptype == "storage" else False)
-        resolved_target_path = _target_path_for_profile_secret(ptype, stype, pkey, smb_map, storage_map) or target_path
+        target = _profile_target(config, ptype, pkey, stype)
 
         status = "profile_missing" if not profile_exists else "missing"
         local_sha = ""
-        tp = Path(resolved_target_path) if resolved_target_path else Path("")
-        if profile_exists and tp.is_file():
-            lb = tp.read_bytes()
+        lb = _read_import_secret(target) if profile_exists else None
+        if lb is not None:
             local_sha = hashlib.sha256(lb).hexdigest()
             status = "present_match" if (source_sha and source_sha == local_sha) else "present_mismatch"
         rows.append({
             "profile_type": ptype,
             "profile_key": pkey,
             "secret_type": stype,
-            "target_path": resolved_target_path,
+            "target_path": str(target),
             "status": status,
             "source_sha256": source_sha,
             "local_sha256": local_sha,
@@ -1827,6 +1928,11 @@ def import_profile_secrets_backup(
     settings_mode: str = "merge",
     per_profile_mode: dict | None = None,
 ) -> dict:
+    """Restore selected profile files to managed destinations and return per-file outcomes.
+
+    Custom local references are skipped. Explicit overwrite applies to managed
+    profile files only. Invalid destinations raise ImportSecretTargetError.
+    """
     if mode not in {"skip", "overwrite"}:
         raise ValueError("Invalid import mode (allowed: skip, overwrite)")
     if settings_mode not in {"ignore", "merge", "replace"}:
@@ -1847,6 +1953,20 @@ def import_profile_secrets_backup(
         fid = f"{str(f.get('profile_type') or '').lower()}:{str(f.get('profile_key') or '').lower()}:{str(f.get('secret_type') or '')}"
         file_map[fid] = f
 
+    map_override = profile_map if isinstance(profile_map, dict) else {}
+    selected = set(str(x).strip() for x in (selected_entries or []) if str(x).strip())
+
+    # Validate selected targets before changing the profile inventory.
+    for entry in manifest:
+        if not isinstance(entry, dict):
+            raise ConfigurationExportError()
+        scope = str(entry.get("profile_type") or "").strip().lower()
+        key = str(entry.get("profile_key") or "").strip().lower()
+        kind = str(entry.get("secret_type") or "").strip()
+        entry_id = f"{scope}:{key}:{kind}"
+        if not selected or entry_id in selected:
+            _profile_target(config, scope, str(map_override.get(entry_id) or key).strip().lower(), kind)
+
     settings_applied, settings_report, settings_backup = _apply_settings_payload(
         config,
         incoming_settings_payload,
@@ -1858,9 +1978,6 @@ def import_profile_secrets_backup(
     smb_map, storage_map = _profile_maps(settings_payload)
     smb_keys = set(smb_map.keys())
     storage_keys = set(storage_map.keys())
-    map_override = profile_map if isinstance(profile_map, dict) else {}
-    selected = set(str(x).strip() for x in (selected_entries or []) if str(x).strip())
-
     restored = 0
     report = []
     for m in manifest:
@@ -1874,33 +1991,38 @@ def import_profile_secrets_backup(
             report.append({"entry_id": entry_id, "status": "skipped_unselected"})
             continue
 
-        mapped_profile_key = str(map_override.get(entry_id) or pkey).strip().lower()
+        renamed = settings_report.get("renamed", {}).get(f"{ptype}:{pkey}")
+        mapped_profile_key = str(map_override.get(entry_id) or renamed or pkey).strip().lower()
         profile_exists = (mapped_profile_key in smb_keys) if ptype == "smb" else (mapped_profile_key in storage_keys if ptype == "storage" else False)
         if not profile_exists:
             report.append({"entry_id": entry_id, "status": "skipped_profile_missing"})
             continue
 
-        target_path = _target_path_for_profile_secret(ptype, stype, mapped_profile_key, smb_map, storage_map)
-        if not target_path:
-            report.append({"entry_id": entry_id, "status": "invalid_target"})
+        target = _profile_target(config, ptype, mapped_profile_key, stype)
+        # Existing custom paths remain untouched, including in secrets-only mode.
+        if ptype == "smb":
+            reference = smb_map[mapped_profile_key].get("password_file")
+        else:
+            reference = storage_map[mapped_profile_key].get("ssh_key_path")
+            if reference and stype == "ssh_public_key":
+                reference += ".pub"
+        if not reference or Path(reference) != target:
+            report.append({"entry_id": entry_id, "status": "custom_target"})
             continue
-        target = Path(target_path)
         source_file = file_map.get(entry_id)
         if not source_file:
             report.append({"entry_id": entry_id, "status": "missing_content"})
             continue
-        if target.exists() and mode == "skip":
-            report.append({"entry_id": entry_id, "status": "skipped_exists"})
-            continue
-
         try:
-            content = base64.b64decode(str(source_file.get("content_b64") or "").encode("ascii"), validate=False)
-        except Exception:
+            content = base64.b64decode(str(source_file.get("content_b64") or ""), validate=True)
+        except ValueError:
+            content = b""
+        if not content:
             report.append({"entry_id": entry_id, "status": "invalid_content"})
             continue
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(content)
-        os.chmod(target, 0o600)
+        if not _write_import_secret(target, content, overwrite=mode == "overwrite"):
+            report.append({"entry_id": entry_id, "status": "skipped_exists"})
+            continue
         restored += 1
         report.append({"entry_id": entry_id, "status": "written", "target_path": str(target), "profile_key": mapped_profile_key})
     return {

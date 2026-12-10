@@ -3060,8 +3060,8 @@ function renderProfileSecretsImportPreview(d) {
       <tbody>
       ${rows.map((r, idx) => {
         const pType = String(r.profile_type || '').toLowerCase();
-        const candidates = Array.isArray(options[pType]) ? options[pType] : [];
-        const selectedTarget = candidates.includes(r.profile_key) ? r.profile_key : (candidates[0] || '');
+        const selectedTarget = String(r.profile_key || '');
+        const candidates = [...new Set([selectedTarget, ...(options[pType] || [])])];
         const selectHtml = `<select class="form-select" data-profile-secret-target="${idx}" style="width:150px">${candidates.map((k) => `<option value="${escHtml(k)}" ${k === selectedTarget ? 'selected' : ''}>${escHtml(k)}</option>`).join('')}</select>`;
         const canImportMissingProfile = String(r.status) !== 'profile_missing' || !!(sp && sp.present);
         return `<tr>
@@ -3697,6 +3697,14 @@ function settingsTransferRepositoryName(row) {
   return String(repo.display_name || repo.repository_name || row?.repository_key || '').trim() || settingsT('transfer.unknown');
 }
 
+/** Return the proposed local file only for a credential included in this import. */
+function settingsTransferPassphraseTarget(row, scope, rowModes) {
+  if (!settingsTransferScopeIncludesPassphrases(scope) || !row?.passphrase?.bundle?.exists) return '';
+  const mode = rowModes?.[row.job_key] || 'skip';
+  if (settingsTransferScopeIncludesJobs(scope) && row.conflict === 'exists' && mode === 'skip') return '';
+  return row.passphrase.target_path || '';
+}
+
 function settingsTransferPlannedActionLines(row, scope, rowModes) {
   const jobKey = String(row?.job_key || '').trim();
   const jobName = String(row?.name || jobKey).trim() || jobKey;
@@ -3717,12 +3725,9 @@ function settingsTransferPlannedActionLines(row, scope, rowModes) {
     lines.push(settingsT('transfer.planJobUnchanged', { job: jobName }));
   }
 
-  if (settingsTransferScopeIncludesPassphrases(scope)) {
-    const path = String(row?.passphrase?.bundle?.path || '').trim();
-    if (path) {
-      const exists = !!row?.passphrase?.local;
-      lines.push(settingsT(exists ? 'transfer.planPassphraseReplace' : 'transfer.planPassphraseCreate', { path }));
-    }
+  const path = settingsTransferPassphraseTarget(row, scope, rowModes);
+  if (path) {
+    lines.push(settingsT(row.passphrase.local ? 'transfer.planPassphraseKeep' : 'transfer.planPassphraseCreate', { path }));
   }
 
   return lines;
@@ -3954,9 +3959,7 @@ function renderSettingsTransferConfirmStep(preview, selectedRows, fileName, deci
   const newCount = selectedRows.length - existingCount;
   const overwriteCount = selectedRows.filter((row) => String(row?.conflict || '') === 'exists' && String(rowModes[String(row?.job_key || '').trim()] || 'skip') === 'overwrite').length;
   const renameCount = selectedRows.filter((row) => String(row?.conflict || '') === 'exists' && String(rowModes[String(row?.job_key || '').trim()] || 'skip') === 'rename').length;
-  const passphraseCount = settingsTransferScopeIncludesPassphrases(scope)
-    ? selectedRows.filter((row) => String(row?.passphrase?.bundle?.path || '').trim()).length
-    : 0;
+  const passphraseCount = new Set(selectedRows.map(row => settingsTransferPassphraseTarget(row, scope, rowModes)).filter(Boolean)).size;
   return `
     ${renderSettingsTransferStepHeader(3, settingsT('transfer.importStepConfirmTitle'), settingsT('transfer.importStepConfirmText'), 3)}
     ${renderSettingsTransferFileSummary(preview, fileName)}
@@ -4016,6 +4019,8 @@ function settingsTransferImportResultMessage(data) {
   if (data?.group_schedule_error) parts.push(settingsT('transfer.groupScheduleError', { error: data.group_schedule_error }));
   const passphrases = Number(data?.restored_passphrases || 0);
   if (passphrases) parts.push(settingsT('transfer.passphrasesRestored', { count: passphrases }));
+  const conflicts = data?.passphrase_conflicts || [];
+  if (conflicts.length) parts.push(settingsT('transfer.passphraseConflicts', { repositories: conflicts.join(', ') }));
   const keyfiles = Number(data?.restored_keyfiles || 0);
   if (keyfiles) parts.push(settingsT('transfer.keyfilesRestored', { count: keyfiles }));
   const borgKeys = Number(data?.restored_borg_key_exports || 0);
@@ -4211,7 +4216,7 @@ async function importJobsApplySelected(options = {}) {
     settingsState.transferJobsSecurePassword = '';
     settingsState.transferJobsSecureMode = false;
     await refreshSettings();
-    showMsg('settings-transfer-msg', 'success', importMessage);
+    showMsg('settings-transfer-msg', data.passphrase_conflicts?.length ? 'warning' : 'success', importMessage);
   } catch (err) {
     showMsg('settings-transfer-msg', 'error', settingsT('transfer.importFailed', { message: err.message }));
   }
@@ -4640,7 +4645,11 @@ async function importProfileSecretsApplySelected(options = {}) {
     });
     const data = await res.json();
     if (!res.ok) throw new Error(apiErrorMessage(data, res.status));
-    showMsg('settings-transfer-msg', 'success', settingsT('transfer.profilesImportOk', { count: data.restored_count || 0 }));
+    const skipped = (data.report || []).filter(row => !['written', 'skipped_unselected'].includes(row.status));
+    const message = skipped.length
+      ? settingsT('transfer.profilesImportSkipped', { count: data.restored_count || 0, skipped: skipped.length })
+      : settingsT('transfer.profilesImportOk', { count: data.restored_count || 0 });
+    showMsg('settings-transfer-msg', skipped.length ? 'warning' : 'success', message);
     settingsState.transferProfileSecretsPreview = null;
     settingsState.transferProfileSecretsPayloadB64 = '';
     settingsState.transferProfileSecretsPassword = '';
