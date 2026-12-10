@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import shlex
 from typing import Mapping, MutableMapping
+from urllib.parse import unquote, urlsplit
 
 
 SSH_INTERRUPTION_CODE = "borg_ssh_connection_interrupted"
@@ -110,10 +111,33 @@ def configure_borg_ssh(
     storage: Mapping[str, object] | None = None,
     repository: str = "",
 ) -> MutableMapping[str, str]:
-    """Apply the shared transport to the SSH process started by Borg."""
+    """Validate SSH connection fields and URI before updating Borg's transport.
+
+    Invalid destinations raise ValueError without modifying the environment.
+    Borg supplies its own port and destination after the BORG_RSH options.
+    """
     if not is_ssh_storage(storage, repository):
         return env
+    from storage_profiles_api import SSHConnectionError, ssh_connection
+
     row = storage or {}
+    if any(field in row for field in ("host", "user", "port")):
+        ssh_connection(row, allow_incomplete=True)
+    repository = str(repository or "").strip()
+    if repository.startswith("ssh://"):
+        try:
+            parts = urlsplit(repository)
+            host = parts.hostname
+        except ValueError:
+            raise SSHConnectionError("host") from None
+        try:
+            port = parts.port
+        except ValueError:
+            raise SSHConnectionError("port") from None
+        if not host or parts.password is not None:
+            raise SSHConnectionError("host")
+        ssh_connection({"host": host, "user": unquote(parts.username or ""),
+                        "port": 22 if port is None else port}, allow_incomplete=True)
     identity = str(row.get("ssh_key_path") or "").strip()
     env["BORG_RSH"] = build_borg_rsh(str(env.get("BORG_RSH") or ""), identity)
     return env

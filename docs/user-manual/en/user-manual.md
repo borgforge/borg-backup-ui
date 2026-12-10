@@ -1317,6 +1317,8 @@ Typical actions:
 
 ![Settings - SSH Profiles](../assets/en/current/settings-storagebox.png)
 
+The plugin checks SSH settings when saving, importing and connecting. Enter a hostname, IPv4 or IPv6 address without a username or port. Usernames accept 1 to 64 characters (A–Z, a–z, digits, periods, underscores and hyphens, with no leading hyphen). Ports must be between 1 and 65535. Correct invalid existing profiles here before the next run.
+
 SSH profiles are used for Storagebox or other SSH targets.
 
 Important fields:
