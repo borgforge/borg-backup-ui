@@ -128,18 +128,20 @@ def inventory(metadata: dict, downloads: dict, lock: dict) -> dict:
 def native_facts(interpreter: Path, lock: dict) -> dict:
     """Execute the isolated supplier binary and verify native versions against pins.
 
-    Return SQLite options/source identity, session-symbol and shell presence,
+    Return SQLite options/source identity, session-symbol and shell presence
+    for the loaded SQLite extension (shared or built into the interpreter),
     plus OpenSSL and, when present, Zstandard identity. Exercise Zstandard's
     round trip. Mismatch or a failed probe aborts the build. No SQL
     from files or user input is executed; evidence is not a CVE-free guarantee.
     """
-    code = '''import ctypes,json,sqlite3,ssl,sys
+    code = '''import _sqlite3,ctypes,json,sqlite3,ssl,sys
+sqlite_library = ctypes.CDLL(getattr(_sqlite3, '__file__', None))
 with sqlite3.connect(':memory:') as db:
     facts = {'python': '.'.join(map(str, sys.version_info[:3])),
              'sqlite': sqlite3.sqlite_version, 'openssl': ssl.OPENSSL_VERSION,
              'sqlite_source_id': db.execute('select sqlite_source_id()').fetchone()[0],
              'sqlite_compile_options': sorted(row[0] for row in db.execute('pragma compile_options')),
-             'sqlite_session_symbol': hasattr(ctypes.CDLL(None), 'sqlite3changeset_apply')}
+             'sqlite_session_symbol': hasattr(sqlite_library, 'sqlite3changeset_apply')}
 if sys.version_info >= (3, 14):
     from compression import zstd
     facts['zstd'] = zstd.zstd_version
@@ -274,12 +276,12 @@ def build(destination: Path, cache: Path, root: Path = ROOT) -> dict:
         for entry in metadata['build_info']['extensions'][name]:
             relative = Path(entry['shared_lib']).relative_to('install')
             (install / relative).unlink()
-    for path in list((install / 'lib').glob('libtcl*.so*')) + [
-            install / 'lib' / name for name in ('tcl', 'tcl9', 'tcl9.0', 'tk9.0', 'thread3.0.6', 'itcl4.3.8')]:
-        if path.is_dir():
-            shutil.rmtree(path)
-        elif path.exists() or path.is_symlink():
-            path.unlink()
+    for pattern in ('libtcl*.so*', 'tcl', 'tcl9', 'tcl9.0', 'tk9.0', 'thread[0-9]*', 'itcl[0-9]*'):
+        for path in (install / 'lib').glob(pattern):
+            if path.is_dir() and not path.is_symlink():
+                shutil.rmtree(path)
+            else:
+                path.unlink()
     for path in (install / 'bin').glob('pip*'):
         path.unlink()
     shutil.copytree(unpacked / 'python/licenses', install / 'licenses')

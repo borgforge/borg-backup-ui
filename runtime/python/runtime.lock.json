@@ -1,6 +1,6 @@
 {
-  "archive": "cpython-3.14.10+20261201-x86_64-unknown-linux-gnu-pgo+lto-full.tar.zst",
-  "build": "20261201",
+  "archive": "cpython-3.14.11+20261208-x86_64-unknown-linux-gnu-pgo+lto-full.tar.zst",
+  "build": "20261208",
   "build_options": "pgo+lto",
   "components": {
     "bzip2": {
@@ -10,7 +10,7 @@
     },
     "cpython": {
       "source": "https://www.python.org/",
-      "version": "3.14.10"
+      "version": "3.14.11"
     },
     "expat": {
       "source": "https://github.com/libexpat/libexpat/releases/download/R_2_11_0/expat-2.11.0.tar.xz",
@@ -23,9 +23,9 @@
       "version": "20260512-3.1"
     },
     "libffi": {
-      "source": "https://github.com/libffi/libffi/releases/download/v3.8.2/libffi-3.8.2.tar.gz",
-      "source_sha256": "a699fda2b090c4b46cb79cf60c4dacfce480eb05742c0de66acf3af174a47f92",
-      "version": "3.8.2"
+      "source": "https://github.com/libffi/libffi/releases/download/v3.8.3/libffi-3.8.3.tar.gz",
+      "source_sha256": "ec4eced49619165c5a18a66b00a0a501250e74eb1b0e7b6547c8beabf95a98e2",
+      "version": "3.8.3"
     },
     "mpdecimal": {
       "source": "https://astral-sh.github.io/mirror/files/mpdecimal-4.0.0.tar.gz",
@@ -43,9 +43,9 @@
       "version": "3.5.10"
     },
     "sqlite": {
-      "source": "https://www.sqlite.org/2026/sqlite-autoconf-3540100.tar.gz",
-      "source_sha256": "926ef8d3eab93fbf6e06011901273eec076b25594a4e1cdadd50c987f4f6d64e",
-      "version": "3.54.1"
+      "source": "https://www.sqlite.org/2026/sqlite-autoconf-3550000.tar.gz",
+      "source_sha256": "1d9c4569215c99f8e8e1c4a8aa405a89105de45bb1ce010a6bfba9dfa74049e8",
+      "version": "3.55.0"
     },
     "uuid": {
       "source": "https://sourceforge.net/projects/libuuid/files/libuuid-1.0.3.tar.gz",
@@ -53,9 +53,9 @@
       "version": "1.0.3"
     },
     "xz": {
-      "source": "https://github.com/tukaani-project/xz/releases/download/v5.8.4/xz-5.8.4.tar.gz",
-      "source_sha256": "0014c7886930454fe8bd4228665b51af55eeae560ea135c9c4cd33f55b2591d9",
-      "version": "5.8.4"
+      "source": "https://github.com/tukaani-project/xz/releases/download/v5.8.5/xz-5.8.5.tar.gz",
+      "source_sha256": "7393bd41ebac79c9817547f27b599a55db5574978f5902453f5a9e6665fec789",
+      "version": "5.8.5"
     },
     "zlib": {
       "source": "https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.gz",
@@ -68,22 +68,22 @@
       "version": "1.6.0"
     }
   },
-  "downloads_sha256": "6adca32f25bdab014b821141fc60dc398ea522e64b98e6daaf157dfcf59445c3",
+  "downloads_sha256": "020b801a0ffe297b8e6523a71163fea2f1a181391d8dd5e34658dcf7ed863cbe",
   "excluded_extensions": [
     "_dbm",
     "_tkinter"
   ],
   "glibc_minimum": "2.17",
-  "install_archive": "cpython-3.14.10+20261201-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
-  "install_sha256": "5fb0ad8fb10728de5e0edc7d70b816263cbeed6760cea9d0bcd9846fd2039589",
-  "metadata_sha256": "41a252f6b1aa1399768a31575aa42f6fe3190acaddc72eb1baf067fa01f30737",
+  "install_archive": "cpython-3.14.11+20261208-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+  "install_sha256": "93d340a59969c47302e6f8e2a4fd8014d01f83996062dc3c3881a6f57ed86d3e",
+  "metadata_sha256": "5e2d27a559d14aa0a12706b124ef025c4689efb3ee7c7f077316a3b53cf293b4",
   "minimum_component_versions": {
     "sqlite": "3.54.1"
   },
   "native_facts": {
     "openssl": "OpenSSL 3.5.10 1 Dec 2026",
-    "python": "3.14.10",
-    "sqlite": "3.54.1",
+    "python": "3.14.11",
+    "sqlite": "3.55.0",
     "sqlite_cli": false,
     "sqlite_compile_options": [
       "ATOMIC_INTRINSICS=1",
@@ -120,7 +120,7 @@
       "MAX_FUNCTION_ARG=1000",
       "MAX_LENGTH=1000000000",
       "MAX_LIKE_PATTERN_LENGTH=50000",
-      "MAX_MMAP_SIZE=0x7fff0000",
+      "MAX_MMAP_SIZE=0x1000000000",
       "MAX_PAGE_COUNT=0xfffffffe",
       "MAX_PAGE_SIZE=65536",
       "MAX_SCHEMA=10000000",
@@ -135,14 +135,14 @@
       "THREADSAFE=1"
     ],
     "sqlite_session_symbol": false,
-    "sqlite_source_id": "2026-10-16 14:45:20 555e07ef33f69a0957d24d8e555b702464a131d6f1607f4c3c1e4551e8e6ca76",
+    "sqlite_source_id": "2026-12-07 14:18:39 c63252be05c68d554991a6c822b67595ea358916c16f2c27d1c611000e56a985",
     "zstd": "1.6.0"
   },
   "schema": 2,
-  "sha256": "a302dcf98d9950dafdc2e724040f683957d776666d0a915e510b49d3809c607e",
+  "sha256": "6c7aa3aafba4df0c5e1b67673c52594859dddba4f668638c409f1136cd0fe875",
   "supplier": "astral-sh/python-build-standalone",
-  "supplier_commit": "f629dd15aab2fc16cfaf0ac089b620702e08d379",
+  "supplier_commit": "36f883107d752dfa6bc5c01546d1765a617494d4",
   "supplier_license_sha256": "1f256ecad192880510e84ad60474eab7589218784b9a50bc7ceee34c2b91f1d5",
   "target": "x86_64-unknown-linux-gnu",
-  "version": "3.14.10"
+  "version": "3.14.11"
 }
