@@ -55,6 +55,15 @@ def test_fix_requires_positive_affected_and_upper_bound_evidence():
     assert '3.54.0' in result[0]['bounds'][0]
 
 
+def test_fix_crosses_native_openssl_patch_boundary():
+    lock, candidate, cve = fixtures()
+    lock['components'] = {'openssl-3.5': {'version': '1.1.1z'}}
+    candidate['components'] = {'openssl-3.5': {'version': '1.1.1za'}}
+    match = cve['configurations'][0]['nodes'][0]['cpeMatch'][0]
+    match.update(criteria='cpe:2.3:a:openssl:openssl:*:*:*:*:*:*:*:*', versionEndExcluding='1.1.1za')
+    assert fixes.fixed_components(cve, lock, candidate, monitor)[0]['component'] == 'openssl-3.5'
+
+
 @pytest.mark.parametrize('damage', ['unchanged', 'still_affected', 'older', 'missing', 'exact_only',
                                      'no_bound', 'unanalysed', 'rejected', 'no_config', 'negated',
                                      'malformed_version', 'keyword', 'windows', 'other_component'])

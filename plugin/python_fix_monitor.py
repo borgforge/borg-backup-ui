@@ -229,7 +229,7 @@ def fixed_components(cve: dict, lock: dict, candidate: dict, engine) -> list[dic
         if not after:
             return []
         try:
-            if Version(after) <= Version(before):
+            if engine.compare_component_versions(product, after, before) <= 0:
                 return []
             if any(engine.vulnerable_matches(config, product, after) for config in cve['configurations']):
                 return []
@@ -239,7 +239,8 @@ def fixed_components(cve: dict, lock: dict, candidate: dict, engine) -> list[dic
                 bound = match.get(key)
                 if not bound or not re.fullmatch(r'[0-9A-Za-z.+_-]{1,80}', bound):
                     return []
-                if (Version(after) < Version(bound) if key == 'versionEndExcluding' else Version(after) <= Version(bound)):
+                comparison = engine.compare_component_versions(product, after, bound)
+                if comparison < 0 or (comparison == 0 and key == 'versionEndIncluding'):
                     return []
                 bounds.append({'kind': key, 'version': bound})
         except InvalidVersion:

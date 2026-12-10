@@ -252,6 +252,45 @@ def release_findings(lock: dict, pep: dict, supplier: dict, today: date) -> list
     return output
 
 
+LEGACY_NATIVE_VERSIONS = {
+    'openssl:openssl': r'(?P<base>[01]\.\d+\.\d+)(?P<patch>z*[a-z])?(?:-(?P<vendor>\d+\.el\d+))?',
+    'bzip:bzip2': r'(?P<base>0\.\d+(?:\.\d+)?)(?:_?(?P<patch>[a-z]))?',
+}
+
+
+def native_version_parts(product: str, value: str) -> tuple[Version, str, str | None]:
+    """Split an OpenSSL/bzip2 version into upstream release, patch and vendor revision.
+
+    Raise InvalidVersion when the numbering scheme is unknown.
+    """
+    if re.fullmatch(r'\d+(?:\.\d+)+', value):
+        return Version(value), '', None
+    match = re.fullmatch(LEGACY_NATIVE_VERSIONS[product], value)
+    if not match:
+        raise InvalidVersion(value)
+    return Version(match['base']), match['patch'] or '', match.groupdict().get('vendor')
+
+
+def compare_component_versions(product: str, left: str, right: str) -> int:
+    """Compare two inventory/CPE versions, returning -1, 0 or 1.
+
+    Historical OpenSSL and bzip2 releases use lettered patches after the
+    numeric release. Unknown syntax and same-release vendor revisions raise
+    InvalidVersion so callers can retain candidates without claiming a fix.
+    """
+    if product in LEGACY_NATIVE_VERSIONS:
+        left_base, left_patch, left_vendor = native_version_parts(product, left)
+        right_base, right_patch, right_vendor = native_version_parts(product, right)
+        if left_base == right_base:
+            if left_vendor or right_vendor:
+                raise InvalidVersion('Vendor-specific patch level')
+            # OpenSSL advances from z to za, then zb, through zz and zza.
+            return (left_patch > right_patch) - (left_patch < right_patch)
+        return (left_base > right_base) - (left_base < right_base)
+    a, b = Version(left), Version(right)
+    return (a > b) - (a < b)
+
+
 def relevant_match(match: dict, product: str, version: str) -> bool:
     """Exclude non-vulnerable context products and ranges known not to match.
 
@@ -263,18 +302,21 @@ def relevant_match(match: dict, product: str, version: str) -> bool:
     if match['vulnerable'] is not True or not match['criteria'].startswith(prefix):
         return False
     exact = match['criteria'][len(prefix):].split(':')[0]
-    try:
-        current = Version(version)
-        if exact not in ('*', '-') and current != Version(exact):
-            return False
-        for key, test in [('versionStartIncluding', lambda a, b: a >= b),
-                          ('versionStartExcluding', lambda a, b: a > b),
-                          ('versionEndIncluding', lambda a, b: a <= b),
-                          ('versionEndExcluding', lambda a, b: a < b)]:
-            if key in match and not test(current, Version(match[key])):
+    constraints = [
+        (exact if exact not in ('*', '-') else None, (0,)),
+        (match.get('versionStartIncluding'), (0, 1)),
+        (match.get('versionStartExcluding'), (1,)),
+        (match.get('versionEndIncluding'), (-1, 0)),
+        (match.get('versionEndExcluding'), (-1,)),
+    ]
+    for bound, allowed in constraints:
+        if bound is None:
+            continue
+        try:
+            if compare_component_versions(product, version, bound) not in allowed:
                 return False
-    except InvalidVersion:
-        return True
+        except InvalidVersion:
+            continue  # Another independent bound can still rule this version out.
     return True
 
 
