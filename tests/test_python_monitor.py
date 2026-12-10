@@ -251,6 +251,25 @@ def test_inclusive_and_exclusive_range_boundaries(bound, current, expected):
     assert monitor.relevant_match(match, 'openssl:openssl', current) is expected
 
 
+@pytest.mark.parametrize('product,current,exact,bounds,expected', [
+    ('openssl:openssl', '3.5.10', '0.9.6d', {}, False),
+    ('openssl:openssl', '3.5.10', '*', {'versionEndExcluding': '1.1.1zh'}, False),
+    ('openssl:openssl', '1.1.1z', '*', {'versionEndExcluding': '1.1.1za'}, True),
+    ('openssl:openssl', '1.1.1za', '*', {'versionEndExcluding': '1.1.1za'}, False),
+    ('openssl:openssl', '1.1.1a', '*', {'versionStartExcluding': '1.1.1'}, True),
+    ('openssl:openssl', '3.5.10', '1.0.1e-25.el7', {}, False),
+    ('openssl:openssl', '1.0.1e', '1.0.1e-25.el7', {}, True),
+    ('bzip:bzip2', '1.0.8', '0.9.5_d', {}, False),
+    ('bzip:bzip2', '0.9.5d', '0.9.5_d', {}, True),
+    ('openssl:openssl', '3.5.10', 'vendor-specific', {}, True),
+    ('openssl:openssl', '3.5.10', 'vendor-specific', {'versionEndIncluding': '3.5.9'}, False),
+    ('python:python', '3.14.0a1', '*', {'versionEndExcluding': '3.14.0'}, True),
+])
+def test_native_version_criteria(product, current, exact, bounds, expected):
+    match = {'vulnerable': True, 'criteria': f'cpe:2.3:a:{product}:{exact}:*:*:*:*:*:*:*', **bounds}
+    assert monitor.relevant_match(match, product, current) is expected
+
+
 @pytest.mark.parametrize('damage', ['overflow', 'changed_total', 'duplicate'])
 def test_inconsistent_pagination_never_reports_success(damage):
     first = nvd()

@@ -229,7 +229,7 @@ def fixed_components(cve: dict, lock: dict, candidate: dict, engine) -> list[dic
         if not after:
             return []
         try:
-            if Version(after) <= Version(before):
+            if engine.compare_component_versions(product, after, before) <= 0:
                 return []
             if any(engine.vulnerable_matches(config, product, after) for config in cve['configurations']):
                 return []
@@ -239,7 +239,8 @@ def fixed_components(cve: dict, lock: dict, candidate: dict, engine) -> list[dic
                 bound = match.get(key)
                 if not bound or not re.fullmatch(r'[0-9A-Za-z.+_-]{1,80}', bound):
                     return []
-                if (Version(after) < Version(bound) if key == 'versionEndExcluding' else Version(after) <= Version(bound)):
+                comparison = engine.compare_component_versions(product, after, bound)
+                if comparison < 0 or (comparison == 0 and key == 'versionEndIncluding'):
                     return []
                 bounds.append({'kind': key, 'version': bound})
         except InvalidVersion:
@@ -292,12 +293,13 @@ def review_replacements(versions: list, supplier: dict, pep: dict, engine, inven
     return reviews
 
 
-def discover(versions: list, supplier: dict, pep: dict, issues: list, request, engine, inventory=candidate_inventory) -> list[dict]:
-    """Compare open CVEs with compatible newer builds; complete all reads before writes."""
+def discover(versions: list, supplier: dict, pep: dict, issues: list, request, engine, inventory=candidate_inventory,
+             scan_records=None) -> list[dict]:
+    """Compare open CVEs with newer builds, fetching only records absent from this scan."""
     opened = [(identifier, issue) for identifier, issue in security_issues(issues) if eligible(issue)]
     if not opened:
         return []
-    candidates, records, fixes = {}, {}, {}
+    candidates, records, fixes = {}, dict(scan_records or {}), {}
     for scope, lock in versions:
         releases = engine.release_findings(lock, pep, supplier, engine.date.today())
         builds = [item for item in releases if item['key'].startswith('release:build-')]

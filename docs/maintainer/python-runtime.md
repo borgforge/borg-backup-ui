@@ -270,9 +270,16 @@ Sources:
   contexts and ranges known not to match. libedit, mpdecimal and libuuid use
   keyword queries where versioned CPE coverage is unreliable; these candidates
   require manual applicability review.
-  Unknown native version syntax is conservatively sent for triage. NVD can lag
+  Historical OpenSSL letter patches (such as 1.1.1z and 1.1.1za) and bzip2
+  spellings (such as 0.9.5d and 0.9.5_d) are compared as native versions.
+  Unknown version syntax or a same-release vendor revision stays eligible for
+  triage unless another constraint excludes it (#956). NVD can lag
   disclosure and omit/unanalysed records; no monitor proves absence of bugs.
   CVE issues link to affected/fixed ranges and require feature/platform review.
+
+Fix reviews reuse complete CVE records already returned by the current component scan.
+Open issues whose records were absent still receive individual, rate-limited NVD
+lookups. Conflicting copies of one CVE abort the scan before issue writes.
 
 All sources must complete before writing any issues. Missing inventory coverage,
 source/schema errors and access failures are visible failed runs, never a quiet
