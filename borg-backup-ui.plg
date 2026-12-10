@@ -2,7 +2,7 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "borg-backup-ui">
 <!ENTITY author    "Thorsten Steinberg">
-<!ENTITY version   "2026.12.09.1127">
+<!ENTITY version   "2026.12.09.2238">
 <!ENTITY github    "https://raw.githubusercontent.com/borgforge/borg-backup-ui">
 <!ENTITY pluginURL "&github;/main/&name;.plg">
 <!ENTITY bootdir   "/boot/config/plugins/&name;">
@@ -20,6 +20,19 @@
 
 <CHANGES>
 <![CDATA[
+###2026.12.09.2238###
+### Security
+
+- Profile imports restore SMB credentials and SSH keys to managed local files and protect custom destinations. (#788)
+- Job imports keep existing repository passphrases, report conflicts and respect skipped jobs. (#789)
+- Validate SSH usernames, hosts and ports when saving, importing and connecting. Correct invalid SSH profiles in Settings before the next backup. (#790)
+- Store only SHA-256 digests of browser session identifiers. Sign in again in each browser after updating. Accounts and passwords are unchanged. (#791)
+
+### Improvements
+
+- Review SSH keys and SMB credentials by profile before import, including missing files, local paths and the planned action for each file. (#793)
+- Review jobs and passphrases separately during encrypted job import. See which jobs share a repository, whether the package includes its passphrase file and whether the contents match, including for older managed filenames. (#795)
+
 ###2026.12.09.1127###
 ### Bug Fixes
 
@@ -58,12 +71,6 @@
 - Use the maintained bundled Python runtime by default, even when another compatible Python is installed. Plugin-supplied Python and native-library fixes now take effect without removing other plugins' interpreters. (#767)
 - Make repository overviews easier to scan with grouped statistics, aligned maintenance results and compact details. Add expandable folder navigation, direct path entry and a collapsible archive list to the read-only archive browser, matching Browse & Restore. (#769)
 
-###2026.11.26.1157###
-### Bug Fixes
-
-- Continue configured prune, compact and repository checks when Docker containers or VMs cannot restart after successful archive creation. Report the affected workloads as a warning and retain pending recovery details, without hiding backup, maintenance or unexpected recovery errors. (#747)
-- Restore tests now select the newest archive matching the selected job's current or historical prefixes, including when jobs share a repository. Missing matches or invalid selection data fail instead of testing another job's backup. Review archive names in older shared-repository test reports and rerun affected jobs after updating. (#753)
-
 ]]>
 </CHANGES>
 
@@ -89,8 +96,8 @@ PLUGIN_DIR="/boot/config/plugins/${NAME}"
 PACKAGE_FILE="${PLUGIN_DIR}/${NAME}-${VERSION}.txz"
 PACKAGE_TMP="${PACKAGE_FILE}.tmp"
 PACKAGE_URL="&pkgurl;"
-EXPECTED_MD5="20af328d08840c75e635646a6bc8d694"
-EXPECTED_SHA256="e1fde3c7e1e797e201e7f4c1157ac83f4172644b9f44c72526da1bc56444c04a"
+EXPECTED_MD5="1b192c44533fe6d949eddc3147f32b24"
+EXPECTED_SHA256="6a75567b4fa00c33d75385bdd8bcdd9240702dab94ec4d4ac88278b4f316e829"
 INSTALLED_MD5_FILE="${PLUGIN_DIR}/.installed-package-md5"
 VENDOR_DIR="${PLUGIN_DIR}/runtime/vendor"
 VENDOR_BUNDLE_DIR="${PLUGIN_DIR}/runtime/vendor-bundles"
