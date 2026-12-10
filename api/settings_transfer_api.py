@@ -358,7 +358,80 @@ def _canonical_import_jobs(jobs: list, selected: set[str] | None = None) -> list
     return [dict(job) for job in jobs]
 
 
-def _job_preview_rows(config: dict, bundle: dict) -> list[dict]:
+def _passphrase_content(entry: object) -> bytes:
+    """Decode one encrypted job credential record, treating invalid or empty data as unusable."""
+    if not isinstance(entry, dict):
+        return b""
+    try:
+        return base64.b64decode(entry.get("content_b64", ""), validate=True)
+    except (TypeError, ValueError):
+        return b""
+
+
+def _passphrase_preview(config: dict, key: str, repository: dict, local: dict | None,
+                        meta: dict, files: dict | None) -> dict:
+    """Keep package evidence distinct from the local destination and file state.
+
+    Compare managed files with the actual encrypted payload when available.
+    Older managed names are eligible only via the local inventory. Paths
+    outside the managed naming scheme receive metadata checks only.
+    """
+    info = {"status": "unknown", "bundle": meta, "local": None, "target_path": ""}
+    if not key:
+        return info
+    reference = ""
+    if files is not None:
+        content = _passphrase_content(files.get(key))
+        info["package"] = "included" if content else "invalid" if key in files else "omitted"
+        info["repository_exists"] = local is not None
+        reference = str((local if local is not None else repository).get("passphrase_ref") or "").strip()
+        if not reference:
+            info["status"] = "unconfigured"
+            return info
+        expected = hashlib.sha256(content).hexdigest() if content else ""
+    elif meta:
+        expected = meta.get("sha256")
+    else:
+        return info
+    target = _import_secret_path(config, key, "passphrase")
+    if files is not None and local is not None and str(target) != reference:
+        info.update(custom_path=True, target_path=reference, status=_configured_file_status(reference))
+        # Older installations used the job key as the filename. Only compare a
+        # managed local file. The import write target remains repository-based.
+        candidate = Path(reference)
+        if (info["status"] != "exists" or not expected or candidate.parent != target.parent
+                or not re.fullmatch(r"\.borg-passphrase-[a-zA-Z0-9_-]+", candidate.name)):
+            return info
+        try:
+            current = _read_import_secret(candidate)
+        except (OSError, ImportSecretTargetError):
+            return info
+        if current is None:
+            info["status"] = "missing"
+        else:
+            info["status"] = "present_match" if hashlib.sha256(current).hexdigest() == expected else "present_mismatch"
+        return info
+    info["target_path"] = str(target)
+    current = _read_import_secret(target)
+    if current is None:
+        info["status"] = "missing"
+    else:
+        digest = hashlib.sha256(current).hexdigest()
+        info["local"] = {"path": str(target), "sha256": digest, "size": len(current)}
+        info["status"] = "present"
+        if expected:
+            info["status"] = "present_match" if expected == digest else "present_mismatch"
+    return info
+
+
+def _job_preview_rows(config: dict, bundle: dict, passphrase_files: dict | None = None) -> list[dict]:
+    """Build job rows using one credential check per referenced repository."""
+    from repositories_api import read_repository_store
+
+    local_repositories = {}
+    if passphrase_files is not None:
+        local_repositories = {row["repository_key"]: row for row in read_repository_store(config)["repositories"]}
+    checks = {}
     jobs = bundle.get("jobs") if isinstance(bundle.get("jobs"), list) else []
     schedules = bundle.get("schedules") if isinstance(bundle.get("schedules"), dict) else {}
     pp_meta = bundle.get("passphrase_meta") if isinstance(bundle.get("passphrase_meta"), dict) else {}
@@ -402,21 +475,10 @@ def _job_preview_rows(config: dict, bundle: dict) -> list[dict]:
             else:
                 repo_path = relative_path
         pp = pp_meta.get(repository_key) if isinstance(pp_meta.get(repository_key), dict) else {}
-        pp_status = "unknown"
-        pp_local = None
-        target_path = ""
-        if pp and repository_key:
-            lf = _import_secret_path(config, repository_key, "passphrase")
-            target_path = str(lf)
-            lb = _read_import_secret(lf)
-            if lb is None:
-                pp_status = "missing"
-            else:
-                lhash = hashlib.sha256(lb).hexdigest()
-                pp_local = {"path": str(lf), "sha256": lhash, "size": len(lb)}
-                pp_status = "present"
-                if pp.get("sha256"):
-                    pp_status = "present_match" if pp.get("sha256") == lhash else "present_mismatch"
+        if repository_key not in checks:
+            checks[repository_key] = _passphrase_preview(
+                config, repository_key, repository, local_repositories.get(repository_key), pp, passphrase_files,
+            )
         rows.append({
             "job_key": src_key,
             "name": str(raw.get("name") or src_key),
@@ -434,15 +496,16 @@ def _job_preview_rows(config: dict, bundle: dict) -> list[dict]:
             "schedule": schedule if isinstance(schedule, dict) else {},
             "conflict": conflict,
             "suggested_mode": "overwrite" if conflict == "exists" else "skip",
-            "passphrase": {"status": pp_status, "bundle": pp, "local": pp_local, "target_path": target_path},
+            "passphrase": checks[repository_key],
         })
     return sorted(rows, key=lambda row: row["name"].casefold())
 
 
-def preview_jobs_bundle(config: dict, bundle: dict) -> dict:
+def preview_jobs_bundle(config: dict, bundle: dict, *, passphrase_files: dict | None = None) -> dict:
     """Validate a bundle and report its job/settings import preview.
 
     Complete group names and membership are included in the preview.
+    Only the encrypted preview supplies passphrase_files to verify package contents.
     Invalid or unsupported bundles raise ConfigurationExportError.
     """
     _validate_jobs_bundle(bundle)
@@ -450,7 +513,7 @@ def preview_jobs_bundle(config: dict, bundle: dict) -> dict:
     normalized_bundle["jobs"] = _canonical_import_jobs(
         bundle.get("jobs") if isinstance(bundle.get("jobs"), list) else []
     )
-    rows = _job_preview_rows(config, normalized_bundle)
+    rows = _job_preview_rows(config, normalized_bundle, passphrase_files)
     settings_preview = _preview_settings_payload(config, bundle.get("settings_payload"))
     return {
         "format": bundle.get("format"),
@@ -1506,9 +1569,12 @@ def preview_jobs_bundle_encrypted(config: dict, password: str, payload_b64: str)
     bundle = payload.get("bundle")
     bundle = dict(bundle) if isinstance(bundle, dict) else {}
     bundle.pop("settings_payload", None)
-    out = preview_jobs_bundle(config, bundle)
+    files = payload.get("passphrase_files") if isinstance(payload.get("passphrase_files"), dict) else {}
+    out = preview_jobs_bundle(config, bundle, passphrase_files=files)
     out["secure_format"] = payload.get("format")
-    out["passphrase_count"] = len(payload.get("passphrase_files") or {})
+    out["passphrase_count"] = len({
+        row["repository_key"] for row in out["jobs"] if row["passphrase"].get("package") == "included"
+    })
     out["keyfile_count"] = len(payload.get("key_files") or {})
     borg_key_exports = payload.get("borg_key_exports") if isinstance(payload.get("borg_key_exports"), dict) else {}
     out["borg_key_export_count"] = sum(1 for row in borg_key_exports.values() if isinstance(row, dict) and row.get("exists"))
@@ -1730,11 +1796,7 @@ def import_jobs_bundle_encrypted(
             if not repository:
                 continue
             target = _import_secret_path(config, key, "passphrase")
-            entry = passphrase_files[key]
-            try:
-                content = base64.b64decode(entry.get("content_b64", ""), validate=True)
-            except (AttributeError, TypeError, ValueError):
-                content = b""
+            content = _passphrase_content(passphrase_files[key])
             if not content or str(target) != repository.get("passphrase_ref"):
                 conflicts.append(key)
                 continue
@@ -1892,7 +1954,7 @@ def _profile_file_reference(profile: dict, kind: str) -> str:
 
 
 def _configured_file_status(reference: str) -> str:
-    """Check only metadata for an existing local profile. Never open a custom credential."""
+    """Check metadata for a locally configured credential path. Never open a custom credential."""
     path = Path(reference)
     if not path.is_absolute():
         return "unchecked"
