@@ -850,6 +850,8 @@ Konfliktstrategien:
 
 Ist **Testlauf (keine Änderungen)** aktiviert, prüft Borg beim Start die ausgewählten Daten, ohne Dateien wiederherzustellen. Deaktivieren Sie die Option für einen echten Restore. Live-Ergebnis und Historie kennzeichnen den Testlauf.
 
+Ein archivierter symbolischer Link wird mit seinem ursprünglichen Zielpfad wiederhergestellt. Das gilt auch, wenn das Linkziel nicht ausgewählt wurde oder am Wiederherstellungsort fehlt. Soll auch der Inhalt des Linkziels wiederhergestellt werden, wähle ihn im Archiv zusätzlich aus.
+
 Die abschließende Vorprüfung zeigt für jeden Eintrag Quelle und Ziel sowie geplante Überspringungen. Die Daten werden zunächst auf dem Zieldateisystem zwischengespeichert; dafür muss ausreichend Platz für die gesamte Auswahl vorhanden sein. Ein Fehler beim Entpacken lässt vorhandene Zieldateien unverändert. Ein späterer Fehler beim Verschieben an die Zielpfade kann eine teilweise Wiederherstellung hinterlassen; das Log nennt die bereits abgeschlossenen Einträge.
 
 Der Zielpfad wird gegen erlaubte Restore-Zielbereiche geprüft.
