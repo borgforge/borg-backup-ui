@@ -281,6 +281,10 @@ Collapsed cards identify failures, warnings, skipped or cancelled runs by status
 
 An active Borg step is interrupted with SIGINT. If cancellation is requested while Docker containers or VMs are being stopped, the application first completes the stop operation already in progress. It then automatically restarts the containers or VMs that were running before the backup. Cancellation is no longer available during this recovery. If a container or VM cannot be restarted, the run ends as an error and **System Health & Migration** shows the pending runtime recovery item.
 
+Jobs with Docker control enabled must be able to reach Docker and list running containers. If discovery or post-stop verification fails, the job reports an error before creating an archive. A successful query with no matching running containers lets the backup proceed.
+
+If Docker stops only some of the targeted containers, the backup fails before archive creation. The job restarts the containers it stopped. If a restart fails, **System Health & Migration** lists the containers that still need attention.
+
 > **Note:** A controlled cancellation is stored as **Cancelled**. The application does not automatically run `borg check`, remove Borg locks, or repair a repository after cancellation. Review the log when Borg reports anything unusual and use repository maintenance deliberately.
 
 The live-log connection indicator describes the browser connection to the log stream, not the backup process result itself. After a short transport error the interface attempts to reconnect. Judge the run by its final status and stored log.
@@ -547,7 +551,7 @@ Schedules can be changed in the job wizard or through job actions. When saved, t
 
 The schedule editor preserves custom expressions such as `15 3 * * 1,3,5` (Monday, Wednesday and Friday at 03:15). Expressions that cannot be represented by one preset stay **Custom**; switching modes refreshes the next-run preview immediately.
 
-For individual jobs, a new or changed enabled schedule, or re-enabling a schedule, starts a new overdue-monitoring window after successful installation in the server's crontab. Earlier occurrences of the new schedule are not counted as missed. The first applicable occurrence still becomes overdue after the configured tolerance if no later job status exists. Saving unchanged settings or restarting the service does not reset this window or clear a genuine overdue condition.
+For individual jobs, a new or changed enabled schedule, or re-enabling a schedule, starts a new overdue-monitoring window after successful installation in the server's crontab. Earlier occurrences of the new schedule are not counted as missed. The first applicable occurrence still becomes overdue after the configured tolerance if no successful backup covers it. Failed, skipped, cancelled and warning runs keep their own status. A later unsuccessful attempt also preserves a success already recorded for that occurrence. Saving unchanged settings or restarting the service does not reset this window or clear a genuine overdue condition.
 
 Existing schedules retain their previous monitoring behavior until changed; their historical activation time cannot be reconstructed. A failed crontab update leaves the changed schedule saved but pending: the save reports an error and reminder diagnostics show **Schedule not applied**. No overdue reminders are sent for that pending schedule. The previous cron entry may still run. Correct the reported cause and save again, or reapply schedules by restarting the service. The successful retry establishes the new activation time. Imported new or changed schedules likewise become effective when successfully applied; imported activation timestamps are not reused.
 
@@ -837,6 +841,8 @@ Conflict strategies:
 - **Rename:** Each selected entry receives a timestamp suffix, even if the original destination does not exist. Existing entries are kept.
 
 With **Dry run (no changes)** enabled, starting the operation checks the selected data using Borg without writing restored files. Disable it for an actual restore. Simulation is identified in the live result and history.
+
+An archived symbolic link is restored with its original target path, even if the target was omitted from the selection or is missing at the restore location. To restore the target data as well, select it separately in the archive.
 
 The final precheck shows each source and destination and marks entries that will be skipped. Extraction is staged on the target filesystem before publication, so sufficient free space for all selected data is required. An extraction failure leaves existing target files untouched. A later failure while moving files to their destinations can leave a partial restore; the log records which selections completed.
 

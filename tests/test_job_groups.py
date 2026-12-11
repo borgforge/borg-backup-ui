@@ -353,3 +353,22 @@ def test_cron_failure_keeps_saved_identity_for_retry(context, monkeypatch):
     again = groups.save_group(config, result['group'])
     assert again['group']['id'] == result['group']['id']
     assert len(groups.definitions(config)['groups']) == 1
+
+
+def test_group_reminder_requires_success_and_retains_it_after_failure(context, monkeypatch):
+    """A failed group stays due unless a previous success covered the occurrence."""
+    from datetime import datetime
+    from notification_reminder_api import _backup_overdue_item
+
+    config, keys, *_ = context
+    monkeypatch.setattr(groups, 'now', lambda: '2026-07-01T00:00:00+00:00')
+    group = definition(config, keys, schedule={'enabled': True, 'cron': '0 9 * * *'})
+    key = group['id']
+    for index, (status, expected) in enumerate([('failed', 'overdue_ready'), ('skipped', 'overdue_ready'),
+                                                ('success', 'current'), ('failed', 'current')]):
+        start = datetime(2026, 7, 2, 9, index).astimezone().isoformat()
+        groups._persist(config, {'group_id': key, 'run_id': str(index), 'status': status, 'started_at': start})
+        schedules, jobs, latest = {}, {}, {}
+        groups.add_reminder_context(config, schedules, jobs, latest)
+        item = _backup_overdue_item(key, schedules[key], jobs[key], latest[key], {}, datetime(2026, 7, 2, 18), 24, 6)
+        assert item['state'] == expected

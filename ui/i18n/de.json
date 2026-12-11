@@ -3409,7 +3409,7 @@
       "runtimeRecoveryAttention": "Docker-/VM-Neustart prüfen",
       "runtimeRecoveryDetail": "{kind} · {state} · {count} Ziel(e) · gestoppt: {stoppedAt}",
       "runtimeRecoveryIntentDetail": "{kind} · {state} · {count} Ziel(e) · Shutdown geplant: {stoppedAt}",
-      "runtimeRecoveryCheckShutdown": "Vor dem Erledigen prüfen: Die VMs müssen laufen und es darf kein Shutdown mehr ausstehen. Gestoppte Gäste bei Bedarf manuell starten.",
+      "runtimeRecoveryCheckShutdown": "Vor dem Erledigen prüfen: Die aufgeführten Container oder VMs müssen laufen. Ausstehende Stoppvorgänge abwarten und gestoppte Systeme bei Bedarf manuell starten.",
       "runtimeRecoveryAck": "Als erledigt markieren",
       "runtimeRecoveryAckTitle": "Recovery-Hinweis erledigen",
       "runtimeRecoveryAckMessage": "Bitte nur bestätigen, wenn die betroffenen Docker-Container oder VMs manuell geprüft bzw. gestartet wurden. Der Hinweis wird anschließend entfernt.",

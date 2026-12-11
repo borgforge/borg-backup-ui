@@ -34,10 +34,17 @@ def archive(tmp_path, monkeypatch):
         p.write_text(data)
     (source / "Backup/Empty").mkdir()
     (source / "Backup/link.txt").symlink_to("space name.txt")
+    links = source / "Links"
+    links.mkdir()
+    (links / "absolute").symlink_to(source / "Other/Test1/file.txt")
+    (links / "directory").symlink_to(source / "Other/Test1", target_is_directory=True)
+    (links / "relative").symlink_to("../Other/Test1/file.txt")
+    (links / "dangling").symlink_to("../missing")
+    (links / "loop").symlink_to("loop")
     def borg(*args):
         return subprocess.run(["borg", *args], cwd=source, env=env, check=True, capture_output=True, text=True)
     borg("init", "--encryption=none", str(repo))
-    borg("create", str(repo) + "::test", "Backup", "Other")
+    borg("create", str(repo) + "::test", "Backup", "Other", "Links")
     monkeypatch.setattr(restore_api, "_get_job_repo_info", lambda *a: {"repo": str(repo)})
     monkeypatch.setattr(restore_api, "_repository_borg_env", lambda *a: env)
     monkeypatch.setattr(restore_api, "_validate_target_dir", lambda *a: target)
@@ -248,3 +255,38 @@ def test_quiet_extract_reports_phases_and_actual_staging_path(archive, monkeypat
     extract = next(command for command in commands if command[1] == 'extract')
     assert '--list' not in extract and '--progress' not in extract
     assert not any(line == 'Test1/file.txt' for line in messages)
+
+
+@pytest.mark.parametrize("mode,preserve_owner", [("skip", False), ("overwrite", False), ("rename", True)])
+def test_real_restore_archived_symlink_as_leaf(archive, mode, preserve_owner):
+    target, _ = archive
+    original = target.parent / "source/Other/Test1/file.txt"
+    original_stat = original.stat()
+    dest = target / "absolute"
+    if mode == "overwrite":
+        dest.write_text("existing destination")
+    result = restore_api.start_restore({}, "test-job", "test", "Links/absolute", str(target), mode,
+                                       preserve_owner=preserve_owner)
+    restored = Path(result["destination_path"])
+    assert result["counts"]["symlinks"] == 1
+    assert restored.is_symlink() and os.readlink(restored) == str(original)
+    assert original.read_text() == "different parent"
+    assert original.stat().st_ctime_ns == original_stat.st_ctime_ns
+
+
+def test_real_restore_directory_preserves_link_text_without_following_targets(archive):
+    target, run = archive
+    original = target.parent / "source/Other/Test1"
+    before = [p.stat().st_ctime_ns for p in (original, original / "file.txt")]
+    dest = target / "Links"
+    dest.mkdir()
+    (dest / "unrelated").write_text("keep")
+    result = run(["Links"], mode="overwrite")
+    assert result["counts"] == {"files": 0, "directories": 1, "symlinks": 5, "other": 0}
+    assert {p.name: os.readlink(p) for p in dest.iterdir() if p.is_symlink()} == {
+        "absolute": str(original / "file.txt"), "directory": str(original),
+        "relative": "../Other/Test1/file.txt", "dangling": "../missing", "loop": "loop",
+    }
+    assert not (target / "Other").exists() and not (target / "missing").exists()
+    assert (dest / "unrelated").read_text() == "keep"
+    assert [p.stat().st_ctime_ns for p in (original, original / "file.txt")] == before

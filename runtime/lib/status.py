@@ -278,6 +278,14 @@ def latest_successful_backup(statuses) -> dict:
     return max(valid, key=lambda item: item[0])[1] if valid else {}
 
 
+def successful_backups_by_key(statuses) -> dict:
+    """Return each job's latest successful summary, including evidence retained by later reports."""
+    histories = {}
+    for report in statuses:
+        histories.setdefault(report.key, []).append(report)
+    return {key: latest_successful_backup(reports) for key, reports in histories.items()}
+
+
 @dataclass
 class RestoreTest:
     """Repräsentiert den Inhalt einer .test Datei."""
