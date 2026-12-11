@@ -2,7 +2,7 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "borg-backup-ui">
 <!ENTITY author    "Thorsten Steinberg">
-<!ENTITY version   "2026.12.09.2238">
+<!ENTITY version   "2026.12.11.2025">
 <!ENTITY github    "https://raw.githubusercontent.com/borgforge/borg-backup-ui">
 <!ENTITY pluginURL "&github;/main/&name;.plg">
 <!ENTITY bootdir   "/boot/config/plugins/&name;">
@@ -20,6 +20,25 @@
 
 <CHANGES>
 <![CDATA[
+###2026.12.11.2025###
+### Bug Fixes
+
+- Restore archived symbolic links with their original target paths, including links to unselected or missing files and directories. (#959)
+- Recover Docker containers already stopped when backup preparation fails partway and show outstanding restarts in System Health & Migration (#962).
+- Abort backup jobs that require Docker stops when the service or container inventory cannot be checked, and report the reason before archive creation. (#963)
+- The New Job button uses one click target across its label and plus icon. (#967)
+- Overdue reminders for scheduled backups use the last successful run. Failed or skipped attempts leave the reminder due, and a later failed attempt preserves a success already recorded for the same occurrence. (#969)
+- Level 3 restore tests compare each sample's extracted SHA-256 with a separate read of the archived file. Reports flag mismatches and show the expected and actual values. (#971)
+- Restore files when Borg only warns that extended attributes could not be applied. The live result and restore history show "Completed with warnings" and retain the attribute diagnostic. (#973)
+
+### Security
+
+- Update bundled Python to 3.14.11, which fixes the Python 3.14.10 hashlib regression tracked as CVE-2026-119170. (#798)
+
+### Improvements
+
+- Update the bundled x86_64 Linux runtime to the December 8 supplier build with SQLite 3.55.0, libffi 3.8.3 and xz 5.8.5. (#799)
+
 ###2026.12.09.2238###
 ### Security
 
@@ -48,29 +67,6 @@
 - Viewers can now sign out, change their own password and end their own sessions. All roles can reach these actions from the sidebar. A failed sign-out now shows an error. (#778)
 - Viewers can see the archive list in Repositories. Browse & Restore, archive contents and downloads now require operator or administrator access. (#779)
 
-###2026.12.08.1126###
-### Migration and compatibility
-
-- Compatible external Python 3.10-3.14 remains supported through explicit operator opt-in. The private-runtime update does not upgrade external providers or fix their interpreter defects. Jobs, profiles, reports and secrets are preserved; restart the service after upgrading without active jobs. Python 3.15 remains outside the accepted provider range. (#756, #705)
-- Review native HTTP(S) webhooks before upgrading: self-hosted Apprise API and Mattermost URLs require canonical provider URLs since Apprise 2.3. Settings > Notifications now checks all saved profiles, including disabled ones, and shows correction guidance without sending notifications. Validate and test corrected destinations before explicitly saving them. Profile IDs, references, settings and secrets are preserved; no automatic URL rewrite or disabling takes place. (#764, #749)
-- Restart Borg Backup UI after upgrading without active jobs. Running services keep their existing interpreter until restart; first use of the bundle requires extraction space in the private runtime directory. A missing or damaged bundle now reports a repair error instead of silently selecting external Python. (#767)
-- External Python 3.10-3.14 requires explicit administrator opt-in with BBUI_PYTHON_PROVIDER=external for a service start. The next ordinary UI restart or reboot uses the bundle again. No user data, configuration files or system Python are changed. (#767)
-
-### Bug Fixes
-
-- Prevent the reproduced recursive-pickle crash with an 8 MiB stack in the bundled runtime. The regression now checks all six pickle protocols; production stack limits remain unchanged. (#733, #756)
-
-### Security
-
-- Include the upstream protection against YAML configuration changing host-owned image paths and log masking. Borg Backup UI continues to use URL-only profiles and does not expose the affected YAML-loading path. (#764, #749)
-
-### Improvements
-
-- Update the private Python runtime to 3.14.10 using the verified upstream build from December 1, 2026. Keep SQLite 3.54.1 and include OpenSSL 3.5.10, Expat 2.11.0 and libffi 3.8.2. (#756, #758)
-- Update Apprise to 2.4.0 with 193 available notification providers, refreshed provider forms and upstream delivery fixes. Existing Python and optional-dependency support remain unchanged. (#764, #749)
-- Use the maintained bundled Python runtime by default, even when another compatible Python is installed. Plugin-supplied Python and native-library fixes now take effect without removing other plugins' interpreters. (#767)
-- Make repository overviews easier to scan with grouped statistics, aligned maintenance results and compact details. Add expandable folder navigation, direct path entry and a collapsible archive list to the read-only archive browser, matching Browse & Restore. (#769)
-
 ]]>
 </CHANGES>
 
@@ -96,8 +92,8 @@ PLUGIN_DIR="/boot/config/plugins/${NAME}"
 PACKAGE_FILE="${PLUGIN_DIR}/${NAME}-${VERSION}.txz"
 PACKAGE_TMP="${PACKAGE_FILE}.tmp"
 PACKAGE_URL="&pkgurl;"
-EXPECTED_MD5="1b192c44533fe6d949eddc3147f32b24"
-EXPECTED_SHA256="6a75567b4fa00c33d75385bdd8bcdd9240702dab94ec4d4ac88278b4f316e829"
+EXPECTED_MD5="5060f13e652eeb43ff27b0732e7bb4ac"
+EXPECTED_SHA256="c0f5d981a8e82b74d86e67e9b92f9e7b7afeae5a435ae02baeb7cccda528d1f2"
 INSTALLED_MD5_FILE="${PLUGIN_DIR}/.installed-package-md5"
 VENDOR_DIR="${PLUGIN_DIR}/runtime/vendor"
 VENDOR_BUNDLE_DIR="${PLUGIN_DIR}/runtime/vendor-bundles"
