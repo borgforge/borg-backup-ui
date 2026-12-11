@@ -370,13 +370,13 @@ def _execute(config, run, guard, *, app_version='', actor='', request_id=''):
                 guard.close()
 
 
-def group_history(config, group_id, limit=50):
-    """Return bounded historical snapshots for a group, newest first."""
+def group_history(config, group_id, limit=50, *, status=None):
+    """Return the newest matching group runs, applying the optional outcome filter before the limit."""
     key = identifier(group_id)
     rows = []
     for path in sorted((directory(config) / 'history').glob('*.json'), reverse=True):
         row = _read(path)
-        if row and row.get('group_id') == key:
+        if row and row.get('group_id') == key and (status is None or row.get('status') == status):
             rows.append(row)
             if len(rows) >= limit:
                 break
@@ -407,14 +407,26 @@ def add_reminder_context(config, schedules, jobs, latest):
         schedules[key] = dict(group['schedule'])
         jobs[key] = {'enabled': True, 'display_name': group['name'], 'name': group['name']}
         run = current_run(config, key)
-        stamp = group.get('schedule_since') or now()
-        if run and run['status'] not in TERMINAL:
-            stamp = now()
-        elif run and run['started_at'] > stamp:
-            stamp = run['started_at']
-        local = datetime.fromisoformat(stamp).astimezone().replace(tzinfo=None)
-        latest[key] = {'timestamp': local.strftime('%Y-%m-%d %H:%M:%S'),
+        since = group.get('schedule_since') or now()
+        schedules[key]['effective_since'] = _local_run_stamp(since)
+        active = bool(run and run['status'] not in TERMINAL)
+        jobs[key]['group_running'] = active
+        stamp = now() if active else (run['started_at'] if run else since)
+        evidence = {}
+        if run and not active:
+            successful = run
+            if run['status'] != 'success':
+                previous = group_history(config, key, limit=1, status='success')['runs']
+                successful = previous[0] if previous else None
+            if successful:
+                evidence['timestamp'] = _local_run_stamp(successful['started_at'])
+        latest[key] = {'timestamp': _local_run_stamp(stamp), 'last_successful_backup': evidence,
                        'status': run['status'] if run else 'configured'}
+
+
+def _local_run_stamp(stamp):
+    """Convert a persisted ISO group timestamp to the reminder scheduler's local time."""
+    return datetime.fromisoformat(stamp).astimezone().strftime('%Y-%m-%d %H:%M:%S')
 
 
 def prepare_import(config, exported, key_map, mode):

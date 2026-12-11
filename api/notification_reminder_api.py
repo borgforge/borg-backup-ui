@@ -262,6 +262,8 @@ def _send_backup_overdue_reminders(effective: dict, mail_config) -> dict[str, An
 
         checked += 1
         if item["state"] == "current":
+            if job.get("group_running"):
+                continue
             clear_reminder_prefix(effective, f"backup_overdue:{job_key}:")
             continue
         if item["state"] == "overdue_waiting":
@@ -324,7 +326,8 @@ def _backup_overdue_item(
 ) -> dict[str, Any]:
     """Evaluate missed runs since successful schedule activation, if known.
 
-    Legacy schedules keep their historical behavior. Pending cron changes do
+    Only a successful backup satisfies an occurrence. Keep the latest attempt
+    available for diagnostics even when it failed. Pending cron changes do
     not emit overdue reminders; the diagnostics expose their unapplied state.
     Status timestamps remain the real backup timestamps, not activation times.
     """
@@ -354,7 +357,13 @@ def _backup_overdue_item(
         }
 
     last_ts = _parse_status_time(str(last.get("timestamp") or ""))
-    if last_ts is None and effective_since is None:
+    evidence = last.get("last_successful_backup")
+    if isinstance(evidence, dict):
+        success_ts = _parse_status_time(evidence.get("timestamp", ""))
+    else:
+        # Older callers may supply just the latest report.
+        success_ts = last_ts if last.get("status") == "success" and last.get("exit_code", 0) == 0 else None
+    if last_ts is None and success_ts is None and effective_since is None:
         return {
             "type": "backup_overdue",
             "job_key": str(job_key),
@@ -376,15 +385,15 @@ def _backup_overdue_item(
             "allowed": False,
         }
     expected_run = latest_expected_run
-    if last_ts is not None and last_ts >= latest_expected_run:
+    if job.get("group_running") or (success_ts is not None and success_ts >= latest_expected_run):
         expected_run = _next_expected_run(cron, now) or latest_expected_run
     overdue_after = expected_run + timedelta(hours=backup_tolerance_hours)
-    overdue = now > overdue_after and (last_ts is None or last_ts < expected_run)
+    overdue = now > overdue_after and (success_ts is None or success_ts < expected_run)
     expected_marker = expected_run.strftime("%Y-%m-%d %H:%M:%S")
     key = reminder_key("backup_overdue", str(job_key), expected_marker)
     reminder = (
         {"sent": False, "sent_at": "", "next_allowed_at": "", "allowed": True}
-        if last_ts is not None and last_ts >= expected_run
+        if success_ts is not None and success_ts >= expected_run
         else _reminder_state_for_key(sent, key, now, interval_hours)
     )
     state = "overdue_ready" if overdue and reminder["allowed"] else ("overdue_waiting" if overdue else "current")
