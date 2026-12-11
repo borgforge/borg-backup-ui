@@ -47,6 +47,13 @@ const {chromium} = require('playwright');
       document.getElementById('jobs-grid').addEventListener('click',onJobsGridClick);
     });
     const card=page.locator('#job-card-vms');
+    const newJob = page.locator('#jobs-new-btn');
+    for (const part of ['svg', 'span']) {
+      const box = await newJob.locator(part).boundingBox();
+      const target = await page.evaluate(({x, y, width, height}) =>
+        document.elementFromPoint(x + width / 2, y + height / 2)?.id, box);
+      assert.equal(target, 'jobs-new-btn', `The New Job button receives clicks over its ${part}`);
+    }
     assert.equal(await page.locator('.borg-stepper').count(),0);
     assert.equal(await card.locator('[data-job-feature]').count(),2,'Both configured script options are visible');
     assert.equal(await page.locator('#job-card-app [data-job-feature="pre"]').count(),0);
