@@ -44,6 +44,7 @@ if TYPE_CHECKING:
     from lib.notifications import MailConfig
 
 from .borg_exec_log import BorgExecutionLog
+from .docker_manager import DockerInventoryError
 from .vm_manager import VmShutdownError
 from .job_workflow import tracked_runtime_step
 
@@ -54,6 +55,7 @@ REQUIRED_SOURCE_PATHS_MISSING = "required_source_paths_missing"
 RUNTIME_RECOVERY_FAILED = "runtime_recovery_failed"
 USER_CANCELLED = "user_cancelled"
 USB_MOUNT_ACCESS_FAILED = "usb_mount_access_failed"
+_RUNTIME_PREPARATION_FAILURES = {DockerInventoryError.failure_code, VmShutdownError.failure_code}
 
 
 class RuntimeRestartError(RuntimeError):
@@ -403,7 +405,7 @@ class BackupJob:
                         str(path) for path in exc_val.missing_paths
                     ]
                     self._final_msg = str(exc_val)
-                if isinstance(exc_val, (UsbMountAccessError, VmShutdownError)):
+                if isinstance(exc_val, (UsbMountAccessError, VmShutdownError, DockerInventoryError)):
                     self._failure_code = exc_val.failure_code
                     self._final_msg = str(exc_val)
                     logger.error("%s", exc_val)
@@ -502,9 +504,9 @@ class BackupJob:
         A recorded restart warning raises successful results to job exit 1,
         without changing the separately stored create exit or masking errors.
         """
-        self._borg_exit = max(2, borg_exit) if self._failure_code == VmShutdownError.failure_code else borg_exit
+        self._borg_exit = max(2, borg_exit) if self._failure_code in _RUNTIME_PREPARATION_FAILURES else borg_exit
         self._borg_stats = borg_stats
-        if self._failure_code == VmShutdownError.failure_code:
+        if self._failure_code in _RUNTIME_PREPARATION_FAILURES:
             self._final_msg = " ".join(filter(None, (self._final_msg, final_msg)))
         else:
             self._final_msg = final_msg
@@ -556,7 +558,7 @@ class BackupJob:
         self._borg_exit = 2
         self._cancelled = False
         self._skip_finish = False
-        if self._failure_code != VmShutdownError.failure_code:
+        if self._failure_code not in _RUNTIME_PREPARATION_FAILURES:
             self._failure_code = f"{phase.upper()}_SCRIPT_FAILED"
         message = f"{phase.title()} script {outcome['status']} (exit {outcome['exit_code']})."
         if phase == "pre":
@@ -565,7 +567,7 @@ class BackupJob:
 
     def set_cancelled(self, message: str = "Backup cancelled by user request.") -> None:
         """Mark cancellation without hiding preparation or unresolved restart failures."""
-        if self._failure_code == VmShutdownError.failure_code:
+        if self._failure_code in _RUNTIME_PREPARATION_FAILURES:
             return
         if self._runtime_recovery_warning:
             self._cancelled = False
@@ -663,7 +665,7 @@ class BackupJob:
         if recovery_failures and not self._skip_finish:
             self._borg_exit = 2
             self._cancelled = False
-            if self._failure_code != VmShutdownError.failure_code:
+            if self._failure_code not in _RUNTIME_PREPARATION_FAILURES:
                 self._failure_code = RUNTIME_RECOVERY_FAILED
             recovery_message = (
                 "Runtime recovery failed for "
@@ -1154,6 +1156,8 @@ class BackupJob:
                     logger.info("%s script %s (exit %s)", phase.title(), outcome["status"], outcome["exit_code"])
                 if "pre" in failed_hooks:
                     logger.info("Backup was not started")
+            elif self._failure_code == DockerInventoryError.failure_code:
+                logger.info("Backup aborted during Docker preparation (exit %d); Borg backup was not started", exit_code)
             elif self._failure_code == VmShutdownError.failure_code:
                 logger.info("Backup aborted during VM preparation (exit %d); Borg backup was not started", exit_code)
             elif self._failure_code == USB_MOUNT_ACCESS_FAILED:
@@ -1416,7 +1420,7 @@ class BackupJob:
         stats = self._borg_stats
         if self._completion_repo_info is not None:
             repo_size, (repo_check_date, repo_check_status, repo_next_check) = self._completion_repo_info
-        elif self._failure_code in {REQUIRED_SOURCE_PATHS_MISSING, USB_MOUNT_ACCESS_FAILED, VmShutdownError.failure_code}:
+        elif self._failure_code in {REQUIRED_SOURCE_PATHS_MISSING, USB_MOUNT_ACCESS_FAILED, *_RUNTIME_PREPARATION_FAILURES}:
             repo_size = 0
             repo_check_date, repo_check_status, repo_next_check = (
                 "unknown",
