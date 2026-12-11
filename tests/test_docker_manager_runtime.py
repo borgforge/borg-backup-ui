@@ -15,6 +15,8 @@ def test_stop_selected_stops_only_selected_running_containers(monkeypatch):
     stop_calls = []
 
     def fake_run(cmd, **_kwargs):
+        if cmd == ["docker", "info"]:
+            return subprocess.CompletedProcess(cmd, 0, "", "")
         if cmd[:3] == ["docker", "stop", "-t"]:
             stop_calls.append(cmd)
             for cid in cmd[4:]:
@@ -29,7 +31,6 @@ def test_stop_selected_stops_only_selected_running_containers(monkeypatch):
             )
         raise AssertionError(cmd)
 
-    monkeypatch.setattr(docker_manager, "docker_available", lambda: True)
     monkeypatch.setattr(docker_manager.subprocess, "run", fake_run)
     monkeypatch.setattr(docker_manager.time, "sleep", lambda _seconds: None)
     monkeypatch.setattr(
@@ -37,7 +38,7 @@ def test_stop_selected_stops_only_selected_running_containers(monkeypatch):
         "_get_running_name_id_map",
         lambda: {"paperless-ngx": "id-paperless", "plex": "id-plex"},
     )
-    monkeypatch.setattr(docker_manager, "_get_running_ids", lambda: sorted(running))
+    monkeypatch.setattr(docker_manager, "_get_running_ids", lambda **_: sorted(running))
     monkeypatch.setattr(
         docker_manager,
         "_get_container_name",
@@ -61,6 +62,8 @@ def test_stop_except_selected_keeps_selected_running_containers(monkeypatch):
     stop_calls = []
 
     def fake_run(cmd, **_kwargs):
+        if cmd == ["docker", "info"]:
+            return subprocess.CompletedProcess(cmd, 0, "", "")
         if cmd[:3] == ["docker", "stop", "-t"]:
             stop_calls.append(cmd)
             for cid in cmd[4:]:
@@ -75,7 +78,6 @@ def test_stop_except_selected_keeps_selected_running_containers(monkeypatch):
             )
         raise AssertionError(cmd)
 
-    monkeypatch.setattr(docker_manager, "docker_available", lambda: True)
     monkeypatch.setattr(docker_manager.subprocess, "run", fake_run)
     monkeypatch.setattr(docker_manager.time, "sleep", lambda _seconds: None)
     monkeypatch.setattr(
@@ -83,7 +85,7 @@ def test_stop_except_selected_keeps_selected_running_containers(monkeypatch):
         "_get_running_name_id_map",
         lambda: {"paperless-ngx": "id-paperless", "plex": "id-plex", "adguard": "id-adguard"},
     )
-    monkeypatch.setattr(docker_manager, "_get_running_ids", lambda: sorted(running))
+    monkeypatch.setattr(docker_manager, "_get_running_ids", lambda **_: sorted(running))
     monkeypatch.setattr(
         docker_manager,
         "_get_container_name",
@@ -113,7 +115,7 @@ def test_start_all_restarts_only_previously_stopped_containers(monkeypatch):
     monkeypatch.setattr(docker_manager, "_get_container_name", lambda cid: cid)
     monkeypatch.setattr(docker_manager, "_docker_start", lambda cid: started.append(cid))
     monkeypatch.setattr(docker_manager, "_is_running", lambda _cid: True)
-    monkeypatch.setattr(docker_manager, "_get_running_ids", lambda: ["id-paperless", "id-plex"])
+    monkeypatch.setattr(docker_manager, "_get_running_ids", lambda **_: ["id-paperless", "id-plex"])
     monkeypatch.setattr(docker_manager.time, "sleep", lambda _seconds: None)
 
     stop_result = docker_manager.DockerStopResult(

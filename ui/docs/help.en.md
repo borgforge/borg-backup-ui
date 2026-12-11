@@ -245,7 +245,7 @@ Planning combines the information into four columns, grouped by location with jo
 
 - **L1:** Archive listing and metadata; no complete data check.
 - **L2:** `borg extract --dry-run` reads data and checks it with Borg, but writes no restored user files.
-- **L3:** Additionally stream selected files through `--stdout` and calculate SHA-256; no independent expected-hash comparison.
+- **L3:** Additionally stream selected files through `--stdout` and compare SHA-256 against a separate Borg read of the same archive entry. A mismatch or missing reference fails the test.
 
 Tests select the newest archive matching the job's current or historical
 archive prefixes. Without a match, the test fails.

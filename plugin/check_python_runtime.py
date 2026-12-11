@@ -59,6 +59,25 @@ finally:
     print('Recursive pickle: 12/12 cases raised RecursionError at 8 MiB.', flush=True)
 
 
+def check_bundled_extensions(interpreter: Path) -> None:
+    """Verify the offline Linux runtime excludes Tcl/Tk and imports its own shared ncurses."""
+    lib = interpreter.parent.parent / 'lib'
+    for pattern in ('libtcl*', 'tcl*', 'tk[0-9]*', 'itcl[0-9]*', 'thread[0-9]*'):
+        if any(lib.glob(pattern)):
+            raise ValueError('Excluded Tcl/Tk library or supporting files in bundled runtime')
+    code = """import _curses, _curses_panel, importlib.util, readline
+from pathlib import Path
+import sys
+assert all(importlib.util.find_spec(name) is None for name in ('_dbm', '_tkinter'))
+library = Path(sys.executable).resolve().parent.parent / 'lib/libncursesw.so.6'
+paths = [line.split(maxsplit=5)[-1].strip() for line in Path('/proc/self/maps').read_text().splitlines()]
+loaded = {Path(path).resolve() for path in paths if Path(path).name.startswith('libncursesw.so')}
+expected = {library} if library.is_file() else set()
+assert loaded == expected, (loaded, expected)
+"""
+    subprocess.run([str(interpreter), '-I', '-S', '-c', code], check=True, timeout=30)
+
+
 def check_stdlib(interpreter: Path, cache: Path, work: Path, meta: dict) -> None:
     """Run unfiltered supplier functools/pickle/SQLite tests on the shipped binary.
 
@@ -159,6 +178,7 @@ def check(work: Path, tests: bool = False) -> None:
     assert not external_marker.exists()
     assert Path(status['path']).is_relative_to(work / 'executable-ram/python')
     check_recursive_pickle(Path(status['path']))
+    check_bundled_extensions(Path(status['path']))
     # Explicit operator opt-in keeps the external provider contract available.
     external_env = {**launch_env, 'PATH': os.environ['PATH'], 'BBUI_PYTHON_PROVIDER': 'external'}
     external_status = json.loads(subprocess.check_output(

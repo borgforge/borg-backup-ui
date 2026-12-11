@@ -243,15 +243,17 @@ def build_unraid_dashboard_widget_startup_cache(
 def _read_status_file_data(config: dict) -> dict[str, Any]:
     try:
         try:
-            from status import StatusStore, format_duration, time_ago
+            from status import StatusStore, format_duration, time_ago, successful_backups_by_key
         except ImportError:
-            from lib.status import StatusStore, format_duration, time_ago
+            from lib.status import StatusStore, format_duration, time_ago, successful_backups_by_key
 
         status_dir = Path(str(config.get("STATUS_DIR") or ""))
         store = StatusStore(status_dir)
         from job_identity import active_job_ids
         job_ids = active_job_ids(config)
-        latest = store.get_latest_per_key([status for status in store.load() if status.key in job_ids])
+        reports = [status for status in store.load() if status.key in job_ids]
+        latest = store.get_latest_per_key(reports)
+        successes = successful_backups_by_key(reports)
     except Exception:
         latest = {}
 
@@ -259,6 +261,7 @@ def _read_status_file_data(config: dict) -> dict[str, Any]:
     for key, st in sorted(latest.items()):
         backups.append({
             "key": str(key),
+            "last_successful_backup": successes[key],
             "backup_type": st.backup_type,
             "location": st.location,
             "status": st.status,

@@ -860,6 +860,9 @@
 #page-dashboard > .page-header { flex-wrap: wrap; margin-bottom: 16px; gap: 12px 24px; }
 #page-dashboard .dashboard-location-control { margin: 0 auto 0 0; gap: 8px; }
 #page-dashboard .header-actions { flex-wrap: wrap; }
+
+/* The New Job button owns the click across its icon and translated label. */
+#jobs-new-btn > * { pointer-events: none; }
 .dashboard-tests-link { margin-top: 8px; color: var(--ui-color-accent); }
 .dashboard-attention-clear { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; padding: 12px 16px; color: var(--ui-color-text-muted); font-size: var(--ui-font-size-xs); }
 .dashboard-attention-clear strong { color: var(--ui-color-text); }

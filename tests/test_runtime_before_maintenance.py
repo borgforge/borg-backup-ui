@@ -51,12 +51,15 @@ def run_backup(monkeypatch, tmp_path):
             self.config = config
             state.docker_config = config
 
-        def stop_all(self, _log):
+        def stop_all(self, _log, *, before_stop):
             action("stop_docker")
-            return docker_manager.DockerStopResult(
+            result = docker_manager.DockerStopResult(
                 available=True, container_ids=["openhab-id"],
                 container_names=["OpenHAB"], count_before=1, success=True,
             )
+
+            before_stop(result)
+            return result
 
         def start_all(self, stopped):
             assert stopped.container_ids == ["openhab-id"]
