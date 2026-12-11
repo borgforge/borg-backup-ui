@@ -1231,3 +1231,39 @@ def test_restore_runner_uses_restore_status_dir_and_test_date(tmp_path):
         assert tester._should_test("flash_local") is False
     finally:
         tester.close()
+
+
+@pytest.mark.parametrize("first,second", [(("error", 2), ("skipped", 0)), (("skipped", 0), ("error", 2))])
+def test_overdue_reminder_stays_due_until_success(monkeypatch, tmp_path, first, second):
+    """Exercise delivery, diagnostics and the actual status store across attempts at one deadline."""
+    from job_fixtures import write_job
+    from lib.status import BackupStatus
+
+    key = write_job(tmp_path, "nightly_local")["job_id"]
+    cfg = {"BACKUP_SCRIPTS_DIR": str(tmp_path), "STATUS_DIR": str(tmp_path / "status"),
+           "NOTIFY_UNRAID_EVENTS": "backup_overdue", "NOTIFY_BACKUP_OVERDUE_TOLERANCE_HOURS": "6"}
+    monkeypatch.setattr(notification_reminder_api, "datetime", _WednesdayLate)
+    monkeypatch.setattr("schedule_api.get_schedules", lambda _: {key: {"enabled": True, "cron": "0 9 * * *"}})
+    monkeypatch.setattr("restore_tests_api.list_restore_test_plan", lambda _: {"jobs": []})
+    monkeypatch.setattr("lib.notification_events.time", SimpleNamespace(time=lambda: _WednesdayLate.now().timestamp()))
+    deliveries = []
+    monkeypatch.setattr("lib.notification_events.notify", lambda **kw: deliveries.append(kw["subject"]) or True)
+
+    def verify(outcome, code, minute, expected):
+        report = BackupStatus(job_id=key, status=outcome, exit_code=code,
+                              timestamp=f"2026-07-01 09:{minute:02d}:00")
+        report.save(Path(cfg["STATUS_DIR"]))
+        item, = notification_reminder_api.get_notification_reminder_diagnostics(cfg)["backup_overdue"]["items"]
+        assert item["latest_status"] == outcome
+        assert item["state"] == expected
+        return notification_reminder_api.run_due_notification_reminders(cfg)["sent"]
+
+    assert verify(*first, 1, "overdue_ready") == 1
+    assert verify(*second, 2, "overdue_waiting") == 0
+    assert verify("warning", 1, 3, "overdue_waiting") == 0
+    assert verify("cancelled", 130, 4, "overdue_waiting") == 0
+    assert list(read_notification_state(cfg)["last_sent"]) == [f"backup_overdue:{key}:2026-07-01 09:00:00"]
+    assert verify("success", 0, 5, "current") == 0
+    assert read_notification_state(cfg)["last_sent"] == {}
+    assert verify("error", 2, 6, "current") == 0
+    assert len(deliveries) == 1

@@ -57,16 +57,19 @@ def _read_jobs(config: dict) -> list[dict]:
 
 
 def _read_latest_backup_rows(config: dict) -> list[dict]:
-    from status import StatusStore
+    from status import StatusStore, successful_backups_by_key
 
     status_dir = Path(str(config.get("STATUS_DIR") or "/mnt/user/backup-status"))
     store = StatusStore(status_dir)
     job_ids = {job["key"] for job in _read_jobs(config)}
-    latest = store.get_latest_per_key([status for status in store.load() if status.key in job_ids])
+    reports = [status for status in store.load() if status.key in job_ids]
+    latest = store.get_latest_per_key(reports)
+    successes = successful_backups_by_key(reports)
     rows: list[dict] = []
     for key, status in latest.items():
         rows.append({
             "key": str(key),
+            "last_successful_backup": successes[key],
             "backup_type": str(getattr(status, "backup_type", "") or ""),
             "location": str(getattr(status, "location", "") or ""),
             "status": str(getattr(status, "status", "") or "").strip().lower(),
