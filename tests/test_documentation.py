@@ -46,9 +46,9 @@ def test_bilingual_safety_contracts_match_executable_formats_and_methods():
     formats = ('bbui-job-bundle-v3', 'bbui-job-bundle-v4', 'bbui-job-bundle-secure-v3',
                'bbui-profile-secrets-v2', 'bbui-secrets-backup-v1', 'bbui-repository-keys-v1')
     required = {
-        'de': ('kein unabhängiger Soll-Hash-Vergleich', 'die Archivauswahl sind jobbezogen',
+        'de': ('Archiv-Sollwert stammt aus einem separaten Lesevorgang', 'die Archivauswahl sind jobbezogen',
                'Exit-Code 124', 'keine zentralen Skriptdefinitionen', 'Job-ID', 'cmp /mnt/user/demo'),
-        'en': ('No independent expected-hash comparison', 'archive selection are job-specific',
+        'en': ('archive reference digest comes from a separate read', 'archive selection are job-specific',
                'exit 124', 'central script definitions', 'Job ID', 'cmp /mnt/user/demo'),
     }
     for language in ('de', 'en'):
