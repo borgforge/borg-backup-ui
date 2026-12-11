@@ -840,6 +840,8 @@ Conflict strategies:
 
 With **Dry run (no changes)** enabled, starting the operation checks the selected data using Borg without writing restored files. Disable it for an actual restore. Simulation is identified in the live result and history.
 
+An archived symbolic link is restored with its original target path, even if the target was omitted from the selection or is missing at the restore location. To restore the target data as well, select it separately in the archive.
+
 The final precheck shows each source and destination and marks entries that will be skipped. Extraction is staged on the target filesystem before publication, so sufficient free space for all selected data is required. An extraction failure leaves existing target files untouched. A later failure while moving files to their destinations can leave a partial restore; the log records which selections completed.
 
 The target path is checked against allowed restore target roots.
