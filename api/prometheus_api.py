@@ -156,7 +156,7 @@ def _labels(job: dict) -> dict:
 
 
 def _backups(metrics: Metrics, config: dict, jobs: list[dict], now: datetime) -> None:
-    from status import StatusStore, status_storage_unavailable_reason
+    from status import StatusStore, status_storage_unavailable_reason, successful_backups_by_key
     from notification_reminder_api import _backup_overdue_item, _backup_overdue_tolerance_hours, _next_expected_run
     path = Path(config.get("STATUS_DIR") or "/mnt/user/backup-status")
     if status_storage_unavailable_reason(path):
@@ -165,6 +165,7 @@ def _backups(metrics: Metrics, config: dict, jobs: list[dict], now: datetime) ->
     statuses = store.load() if path.exists() else []
     latest = store.get_latest_per_key(statuses)
     successful = store.get_latest_per_key([row for row in statuses if row.status == "success"])
+    success_evidence = successful_backups_by_key(statuses)
     archives = store.get_latest_per_key([row for row in statuses if row.status in {"success", "warning"} and row.archive_name])
     schedules = _json_file(data_root(config) / "config" / "schedules.json", {})
     for job in jobs:
@@ -193,7 +194,8 @@ def _backups(metrics: Metrics, config: dict, jobs: list[dict], now: datetime) ->
         metrics.add("backup_scheduled", "Whether a backup schedule is configured and enabled.", int(scheduled), **labels)
         if scheduled:
             due = _backup_overdue_item(job["key"], schedule, job,
-                                      {"timestamp": row.timestamp, "status": row.status} if row else {}, {}, now, 24,
+                                      {"timestamp": row.timestamp, "status": row.status,
+                                       "last_successful_backup": success_evidence[job["key"]]} if row else {}, {}, now, 24,
                                       _backup_overdue_tolerance_hours(config))
             if due.get("state") not in {"missing_status", "unsupported"}:
                 metrics.add("backup_overdue", "Backup overdue according to the plugin reminder policy.", int(str(due.get("state")).startswith("overdue_")), **labels)
