@@ -22,6 +22,8 @@ def docker(monkeypatch):
     names = {"id-db": "mariadb", "id-app": "nextcloud", "id-web": "plex", "id-tool": "whoami"}
 
     def fake_run(cmd, **_kwargs):
+        if cmd == ["docker", "info"]:
+            return subprocess.CompletedProcess(cmd, 0, "", "")
         if cmd[:3] == ["docker", "stop", "-t"]:
             state["calls"].append(("stop", [names[cid] for cid in cmd[4:]]))
             state["running"].difference_update(cmd[4:])
@@ -35,10 +37,9 @@ def docker(monkeypatch):
         state["calls"].append(("start", names[cid]))
         state["running"].add(cid)
 
-    monkeypatch.setattr(docker_manager, "docker_available", lambda: True)
     monkeypatch.setattr(docker_manager.subprocess, "run", fake_run)
     monkeypatch.setattr(docker_manager.time, "sleep", lambda seconds: state["calls"].append(("sleep", seconds)))
-    monkeypatch.setattr(docker_manager, "_get_running_ids", lambda: sorted(state["running"]))
+    monkeypatch.setattr(docker_manager, "_get_running_ids", lambda **_: sorted(state["running"]))
     monkeypatch.setattr(docker_manager, "_get_running_name_id_map",
                         lambda: {names[cid]: cid for cid in sorted(state["running"])})
     monkeypatch.setattr(docker_manager, "_get_container_name", lambda cid: names[cid])

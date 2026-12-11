@@ -20,7 +20,7 @@ import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -97,6 +97,11 @@ class DockerStopResult:
     container_names: List[str] = field(default_factory=list)
     count_before: int = 0
     success: bool = False
+    # The daemon may finish a timed-out stop after the client disconnects.
+    pending_stop_ids: List[str] = field(default_factory=list)
+
+
+BeforeStop = Callable[[DockerStopResult], None]
 
 
 @dataclass
@@ -119,24 +124,34 @@ class DockerStartResult:
 # Öffentliche API
 # ---------------------------------------------------------------------------
 
-def docker_available() -> bool:
-    """
-    Prüft ob Docker verfügbar und funktionsfähig ist.
+class DockerInventoryError(RuntimeError):
+    """Docker could not provide the service or container state required by a job."""
 
-    Entspricht docker_available() in borg-common.sh:
-        command -v docker && docker info
+    failure_code = "docker_inventory_failed"
 
-    Returns:
-        True wenn Docker verfügbar, False sonst
-    """
+
+def _docker_query(command: str, *args: str) -> str:
+    """Return stdout from a successful read-only Docker command or raise DockerInventoryError."""
     try:
-        result = subprocess.run(
-            ["docker", "info"],
-            capture_output=True,
-            timeout=10,
-        )
-        return result.returncode == 0
-    except (FileNotFoundError, subprocess.TimeoutExpired, OSError):
+        result = subprocess.run(["docker", command, *args], capture_output=True, text=True, timeout=10)
+    except FileNotFoundError:
+        raise DockerInventoryError("Docker CLI not found.") from None
+    except subprocess.TimeoutExpired:
+        raise DockerInventoryError(f"Docker query timed out (docker {command}).") from None
+    except OSError:
+        raise DockerInventoryError(f"Unable to run docker {command}.") from None
+    if result.returncode:
+        reason = "Docker service unavailable" if command == "info" else "Unable to list running Docker containers"
+        raise DockerInventoryError(f"{reason} (docker {command} exit {result.returncode}).")
+    return result.stdout
+
+
+def docker_available() -> bool:
+    """Return whether docker info succeeds, for informational status displays."""
+    try:
+        _docker_query("info")
+        return True
+    except DockerInventoryError:
         return False
 
 
@@ -158,169 +173,73 @@ class DockerManager:
         """Returns Docker containers for UI selection."""
         return list_containers()
 
-    def stop_all(self, log_file: str = "") -> DockerStopResult:
-        """
-        Stoppt alle laufenden Docker Container.
+    def stop_all(self, log_file: str = "", *, before_stop: Optional[BeforeStop] = None) -> DockerStopResult:
+        """Stop initially running containers. Journal each batch before stopping it. Raise DockerInventoryError if discovery fails."""
+        _docker_query("info")
+        return self._stop_targets(_get_running_ids(strict=True), log_file, before_stop)
 
-        Entspricht docker_stop_all() in borg-common.sh.
-        Setzt kein globales RUNNING_CONTAINERS – gibt DockerStopResult zurück,
-        das an start_all() übergeben wird.
-
-        Args:
-            log_file: Pfad zur Log-Datei (für Fehlermeldungen)
-
-        Returns:
-            DockerStopResult mit Container-IDs und Ergebnis.
-            Bei Fehler (nicht alle Container gestoppt) wird SystemExit ausgelöst.
-        """
-        result = DockerStopResult()
-
-        if not docker_available():
-            logger.info("Docker is disabled or unavailable; skipping container stop")
-            return result
-
-        result.available = True
-        container_ids = _get_running_ids()
-        if not container_ids:
-            logger.info("No running Docker containers")
-            result.success = True
-            return result
-
-        result.container_ids = container_ids
-        result.container_names = [_get_container_name(cid) for cid in container_ids]
-        result.count_before = len(container_ids)
-        logger.info(
-            "Stopping %d Docker containers (timeout: %ds)",
-            result.count_before,
-            self.config.stop_timeout,
-        )
-
-        # Container-Liste loggen
-        self._log_running_containers(container_ids)
-
-        # Container stoppen
-        self._stop_containers(container_ids, result.container_names)
-
-        time.sleep(self.config.stop_wait)
-
-        # Prüfen ob alle gestoppt wurden
-        still_running = len(_get_running_ids())
-        if still_running != 0:
-            msg = (
-                "Not all containers could be stopped "
-                f"({still_running} still running). See log: {log_file}"
-            )
-            logger.error("ERROR: %s", msg)
-            raise RuntimeError(msg)
-
-        logger.info("All Docker containers stopped successfully")
-        result.success = True
-        return result
-
-    def stop_selected(self, names: List[str], log_file: str = "") -> DockerStopResult:
-        """Stops only selected running containers by name."""
+    def stop_selected(self, names: List[str], log_file: str = "", *,
+                      before_stop: Optional[BeforeStop] = None) -> DockerStopResult:
+        """Stop running containers selected by name, with the recovery callback and discovery errors of stop_all."""
         selected = _normalize_names(names)
-        result = DockerStopResult()
+        _docker_query("info")
 
-        if not selected:
-            logger.info("No Docker containers selected; skipping container stop")
-            result.success = True
-            return result
-
-        if not docker_available():
-            logger.info("Docker is disabled or unavailable; skipping selected container stop")
-            return result
-
-        result.available = True
         running = _get_running_name_id_map()
         missing = [name for name in selected if name not in running]
         if missing:
             logger.info("Selected Docker containers are not running or missing: %s", ", ".join(missing))
+        return self._stop_targets([running[name] for name in selected if name in running], log_file, before_stop)
 
-        container_ids = [running[name] for name in selected if name in running]
-        if not container_ids:
-            logger.info("No selected Docker containers are currently running")
-            result.success = True
-            return result
-
-        result.container_ids = container_ids
-        result.container_names = [_get_container_name(cid) for cid in container_ids]
-        result.count_before = len(container_ids)
-        logger.info(
-            "Stopping %d selected Docker container(s) (timeout: %ds)",
-            result.count_before,
-            self.config.stop_timeout,
-        )
-        self._log_running_containers(container_ids)
-
-        self._stop_containers(container_ids, result.container_names)
-
-        time.sleep(self.config.stop_wait)
-
-        still_running = [cid for cid in container_ids if _is_running(cid)]
-        if still_running:
-            msg = (
-                "Not all selected containers could be stopped "
-                f"({len(still_running)} still running). See log: {log_file}"
-            )
-            logger.error("ERROR: %s", msg)
-            raise RuntimeError(msg)
-
-        logger.info("Selected Docker containers stopped successfully")
-        result.success = True
-        return result
-
-    def stop_except_selected(self, names: List[str], log_file: str = "") -> DockerStopResult:
-        """Stops all running containers except the selected names."""
+    def stop_except_selected(self, names: List[str], log_file: str = "", *,
+                             before_stop: Optional[BeforeStop] = None) -> DockerStopResult:
+        """Stop running containers outside the exclusions, with the recovery callback and discovery errors of stop_all."""
         excluded = set(_normalize_names(names))
         if not excluded:
-            logger.info("No Docker container exclusions selected; stopping all running containers")
-            return self.stop_all(log_file)
-
-        result = DockerStopResult()
-
-        if not docker_available():
-            logger.info("Docker is disabled or unavailable; skipping container stop")
-            return result
-
-        result.available = True
+            return self.stop_all(log_file, before_stop=before_stop)
+        _docker_query("info")
         running = _get_running_name_id_map()
-        missing = [name for name in sorted(excluded) if name not in running]
+        missing = sorted(excluded.difference(running))
         if missing:
             logger.info("Excluded Docker containers are not running or missing: %s", ", ".join(missing))
+        return self._stop_targets([cid for name, cid in running.items() if name not in excluded], log_file, before_stop)
 
-        container_ids = [cid for name, cid in running.items() if name not in excluded]
-        if not container_ids:
-            logger.info("No Docker containers need to be stopped after applying exclusions")
+    def _stop_targets(self, ids: List[str], log_file: str, before_stop: Optional[BeforeStop]) -> DockerStopResult:
+        """Publish cumulative restart intent before each stop call. Raise on command or verification failure."""
+        names = [_get_container_name(cid) for cid in ids]
+        result = DockerStopResult(available=True, container_ids=ids, container_names=names, count_before=len(ids))
+        if not ids:
+            logger.info("No running Docker containers to stop")
             result.success = True
             return result
-
-        result.container_ids = container_ids
-        result.container_names = [_get_container_name(cid) for cid in container_ids]
-        result.count_before = len(container_ids)
-        logger.info(
-            "Stopping %d Docker container(s), excluding %d selected container(s) (timeout: %ds)",
-            result.count_before,
-            len(excluded),
-            self.config.stop_timeout,
-        )
-        self._log_running_containers(container_ids)
-
-        self._stop_containers(container_ids, result.container_names)
+        logger.info("Stopping %d Docker containers (timeout: %ds)", len(ids), self.config.stop_timeout)
+        logger.info("Container list:")
+        for name, cid in sorted(zip(names, ids)):
+            logger.info("  - %-30s (%s)", name, cid)
+        batches = [ids]
+        if self.config.start_order:
+            ordered, remaining = _split_by_start_order(ids, names, self.config.start_order)
+            batches = [[cid] for cid in remaining + ordered[::-1]]
+        attempted: List[str] = []
+        name_by_id = dict(zip(ids, names))
+        for batch in batches:
+            attempted.extend(batch)
+            intent = DockerStopResult(available=True, container_ids=attempted.copy(),
+                                      container_names=[name_by_id[cid] for cid in attempted],
+                                      count_before=len(attempted))
+            if before_stop:
+                before_stop(intent)
+            try:
+                self._docker_stop(batch)
+            except subprocess.TimeoutExpired as exc:
+                intent.pending_stop_ids = batch.copy()
+                raise RuntimeError("Docker stop timed out; checking containers for recovery.") from exc
 
         time.sleep(self.config.stop_wait)
-
-        still_running = [cid for cid in container_ids if _is_running(cid)]
+        still_running = set(ids).intersection(_get_running_ids(strict=True))
         if still_running:
-            msg = (
-                "Not all non-excluded containers could be stopped "
-                f"({len(still_running)} still running). See log: {log_file}"
-            )
-            logger.error("ERROR: %s", msg)
-            raise RuntimeError(msg)
-
-        logger.info("Non-excluded Docker containers stopped successfully")
+            raise RuntimeError(f"Not all containers could be stopped ({len(still_running)} still running). See log: {log_file}")
         result.success = True
+        logger.info("All targeted Docker containers stopped successfully")
         return result
 
     def start_all(self, stop_result: DockerStopResult) -> DockerStartResult:
@@ -345,7 +264,6 @@ class DockerManager:
         result = DockerStartResult(count_before=stop_result.count_before)
 
         if not stop_result.available or not stop_result.container_ids:
-            result.count_after = len(_get_running_ids())
             return result
 
         logger.info(
@@ -356,6 +274,13 @@ class DockerManager:
         ordered, remaining = _split_by_start_order(
             stop_result.container_ids, stop_result.container_names, self.config.start_order
         )
+        pending_stops = []
+        if not stop_result.success:
+            # A failed or interrupted stop can leave some attempted targets running.
+            running = set(_get_running_ids(strict=True))
+            pending_stops = [cid for cid in stop_result.pending_stop_ids if cid in running]
+            ordered = [cid for cid in ordered if cid not in running]
+            remaining = [cid for cid in remaining if cid not in running]
         phases = []
         if ordered:
             phases.append(("=== Configured start order ===", ordered, "configured order"))
@@ -406,11 +331,14 @@ class DockerManager:
             all_failed = new_failed
             retry_count += 1
 
-        # Finale Validierung
-        result.count_after = len(_get_running_ids())
-        result.failed_ids = all_failed
+        # Verify the original targets even if unrelated containers started meanwhile.
+        running_after = set(_get_running_ids(strict=True))
+        result.count_after = sum(cid in running_after for cid in stop_result.container_ids)
+        result.failed_ids = [cid for cid in stop_result.container_ids if cid not in running_after or cid in pending_stops]
+        if pending_stops:
+            logger.warning("Check for delayed Docker stops after timeout: %s", ", ".join(pending_stops))
 
-        if result.all_started:
+        if result.success:
             logger.info(
                 "OK All Docker containers started successfully (%d/%d)",
                 result.count_after, result.count_before,
@@ -418,9 +346,9 @@ class DockerManager:
         else:
             logger.warning(
                 "WARNING: %d containers could not be started after %d retries:",
-                len(all_failed), self.config.max_retries,
+                len(result.failed_ids), self.config.max_retries,
             )
-            for cid in all_failed:
+            for cid in result.failed_ids:
                 name = _get_container_name(cid)
                 logger.warning("  ✗ %s (%s)", name, cid)
 
@@ -430,36 +358,18 @@ class DockerManager:
     # Interne Hilfsmethoden
     # -----------------------------------------------------------------------
 
-    def _stop_containers(self, container_ids: List[str], container_names: List[str]) -> None:
-        """Stop containers; callers verify the result.
-
-        Without ``config.start_order`` all containers are stopped with one
-        docker call. Otherwise they are stopped one by one: containers outside
-        the order first, then the ordered ones in reverse start order.
-        Timeouts and OS errors are logged.
-        """
-        if not self.config.start_order:
-            self._docker_stop(container_ids)
-            return
-        ordered, remaining = _split_by_start_order(container_ids, container_names, self.config.start_order)
-        sequence = remaining + ordered[::-1]
-        names = dict(zip(container_ids, container_names))
-        logger.info("Stopping containers one by one in reverse start order")
-        for position, cid in enumerate(sequence, 1):
-            logger.info("  - Stopping %s (%s) [%d/%d]", names.get(cid, cid), cid, position, len(sequence))
-            self._docker_stop([cid])
-
     def _docker_stop(self, container_ids: List[str]) -> None:
+        """Stop a batch or raise so the job can recover even a partially applied command."""
         try:
-            subprocess.run(
+            result = subprocess.run(
                 ["docker", "stop", "-t", str(self.config.stop_timeout)] + container_ids,
                 capture_output=True,
                 timeout=self.config.stop_timeout * len(container_ids) + 30,
             )
-        except subprocess.TimeoutExpired:
-            logger.warning("docker stop timed out")
         except OSError as exc:
-            logger.warning("docker stop failed: %s", exc)
+            raise RuntimeError("Docker stop did not complete; checking containers for recovery.") from exc
+        if result.returncode:
+            raise RuntimeError(f"Not all containers could be stopped (docker stop exit {result.returncode}).")
 
     def _start_group(self, container_ids: List[str], group_name: str) -> List[str]:
         """Startet eine Prioritätsgruppe und gibt fehlgeschlagene IDs zurück."""
@@ -475,45 +385,18 @@ class DockerManager:
         failed = [cid for cid in container_ids if not _is_running(cid)]
         return failed
 
-    @staticmethod
-    def _log_running_containers(container_ids: List[str]) -> None:
-        """Gibt formatierte Container-Liste aus (Name + ID)."""
-        selected_ids = {str(cid or "").strip() for cid in container_ids if str(cid or "").strip()}
-        logger.info("Container list:")
-        try:
-            result = subprocess.run(
-                ["docker", "ps", "--format", "{{.Names}}|{{.ID}}"],
-                capture_output=True,
-                text=True,
-                timeout=10,
-            )
-            lines = sorted(result.stdout.strip().splitlines())
-            for line in lines:
-                parts = line.split("|", 1)
-                name = parts[0] if parts else line
-                cid = parts[1] if len(parts) > 1 else ""
-                if selected_ids and cid not in selected_ids:
-                    continue
-                logger.info("  - %-30s (%s)", name, cid)
-        except (subprocess.TimeoutExpired, OSError) as exc:
-            logger.warning("Container list could not be retrieved: %s", exc)
-
 
 # ---------------------------------------------------------------------------
 # Modul-interne Hilfsfunktionen
 # ---------------------------------------------------------------------------
 
-def _get_running_ids() -> List[str]:
-    """Gibt IDs aller laufenden Container zurück."""
+def _get_running_ids(*, strict: bool = False) -> List[str]:
+    """List running IDs. In strict mode an unavailable inventory raises instead of indicating no targets."""
     try:
-        result = subprocess.run(
-            ["docker", "ps", "-q"],
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
-        return [line for line in result.stdout.strip().splitlines() if line]
-    except (subprocess.TimeoutExpired, OSError):
+        return _docker_query("ps", "-q").splitlines()
+    except DockerInventoryError:
+        if strict:
+            raise
         return []
 
 
@@ -545,23 +428,16 @@ def _split_by_start_order(
 
 
 def _get_running_name_id_map() -> Dict[str, str]:
-    """Returns primary container name -> ID for running containers."""
-    try:
-        result = subprocess.run(
-            ["docker", "ps", "--format", "{{.Names}}|{{.ID}}"],
-            capture_output=True,
-            text=True,
-            timeout=10,
-        )
-    except (subprocess.TimeoutExpired, OSError):
-        return {}
+    """Map running names to IDs. Raise DockerInventoryError for failed or incomplete inventory."""
+    rows = _docker_query("ps", "--format", "{{.Names}}|{{.ID}}")
     out: Dict[str, str] = {}
-    for line in result.stdout.strip().splitlines():
+    for line in rows.splitlines():
         name, _, cid = line.partition("|")
         name = name.strip().lstrip("/")
         cid = cid.strip()
-        if name and cid:
-            out[name] = cid
+        if not name or not cid or "|" in cid:
+            raise DockerInventoryError("Unable to read the Docker container list (unexpected docker ps output).")
+        out[name] = cid
     return out
 
 
@@ -687,9 +563,6 @@ def _cli_stop(state_file: Path) -> int:
         print(f"ERROR: {exc}")
         return 1
 
-    if not result.available:
-        print("Docker unavailable; nothing was stopped.")
-        return 0
     if not result.container_ids:
         print("No running containers; nothing to do.")
         return 0
@@ -721,7 +594,7 @@ def _cli_start(state_file: Path) -> int:
     manager = DockerManager()
     start_result = manager.start_all(stop_result)
 
-    if start_result.all_started:
+    if start_result.success:
         print(f"All {start_result.count_after} containers started.")
         state_file.unlink(missing_ok=True)
         return 0

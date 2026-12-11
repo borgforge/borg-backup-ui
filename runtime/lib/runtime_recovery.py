@@ -71,19 +71,21 @@ def record_runtime_stopped(
     log_file: str,
     job_id: str = "",
     shutdown_intent: bool = False,
+    entry_id: str = "",
 ) -> str:
-    """Persist stopped targets or VM shutdown intent before runtime changes.
+    """Persist stopped targets or shutdown intent before runtime changes.
 
     Returns an entry ID, or an empty string when no valid targets remain.
     ``targets`` are deduplicated by ID/name. The entry records the current PID
     and stays pending until restart is marked or an operator acknowledges it.
-    ``shutdown_intent`` records initially active VMs before their stop requests;
+    An existing entry_id updates the cumulative targets for the same operation.
+    ``shutdown_intent`` records initially active workloads before their stop requests;
     its timestamp is an intent timestamp, not a confirmed shutdown time.
     """
     normalized_targets = _normalize_targets(targets)
     if not normalized_targets:
         return ""
-    entry_id = f"{datetime.now().strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:8]}"
+    entry_id = entry_id or f"{datetime.now().strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:8]}"
     entry = {
         "id": entry_id,
         "state": "pending_restart",
@@ -97,13 +99,17 @@ def record_runtime_stopped(
         "stopped_at": "" if shutdown_intent else _now(),
         **({"shutdown_requested_at": _now()} if shutdown_intent else {}),
         "restarted_at": "",
-        "message": ("VM shutdown was planned by Borg Backup UI; check that all targets are running and no shutdown is pending."
+        "message": (f"{kind.upper()} shutdown was planned by Borg Backup UI; check that all targets are running and no shutdown is pending."
                     if shutdown_intent else "Runtime targets were stopped by Borg Backup UI and have not been marked as restarted."),
         "targets": normalized_targets,
     }
 
     def _mutate(state: dict[str, Any]) -> tuple[str, bool]:
         entries = [e for e in state.get("entries", []) if isinstance(e, dict)]
+        for previous in entries:
+            if previous.get("id") == entry_id:
+                previous["targets"] = normalized_targets
+                return entry_id, True
         entries.append(entry)
         state["entries"] = _prune_completed(entries)
         return entry_id, True
@@ -111,9 +117,11 @@ def record_runtime_stopped(
     return str(_mutate_state(path, _mutate))
 
 
-def mark_runtime_restarted(path: Path, entry_id: str, *, success: bool = True, message: str = "") -> None:
+def mark_runtime_restarted(path: Path, entry_id: str, *, success: bool = True, message: str = "",
+                           failed_ids: list[str] | None = None) -> None:
     """Remove a successfully restarted entry or persist a restart failure.
 
+    When failed_ids is supplied, retain only those targets for manual recovery.
     A blank or unknown ID leaves the state unchanged.
     """
     if not entry_id:
@@ -130,6 +138,8 @@ def mark_runtime_restarted(path: Path, entry_id: str, *, success: bool = True, m
             if success:
                 changed = True
                 continue
+            if failed_ids is not None:
+                entry["targets"] = [t for t in entry["targets"] if t["id"] in failed_ids]
             entry["state"] = "restart_failed"
             entry["restarted_at"] = _now()
             entry["message"] = str(message or "Runtime restart failed.")

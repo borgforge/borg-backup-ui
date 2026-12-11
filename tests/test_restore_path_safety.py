@@ -98,3 +98,16 @@ def test_restore_overwrite_blocks_symlink_destination_outside_target(tmp_path: P
 
     assert outside_file.read_text(encoding="utf-8") == "outside"
     assert (target / "foo").is_symlink()
+
+
+def test_restore_entry_mode_accepts_link_but_rejects_it_as_parent(tmp_path: Path):
+    stage = tmp_path / "stage"
+    folder = stage / "folder"
+    folder.mkdir(parents=True)
+    (folder / "entry").touch()
+    alias = stage / "alias"
+    alias.symlink_to("folder", target_is_directory=True)
+
+    assert restore_api._restore_entry_mode(alias, stage) == alias.lstat().st_mode
+    with pytest.raises(ValueError, match="parent contains a symbolic link"):
+        restore_api._restore_entry_mode(alias / "entry", stage)
