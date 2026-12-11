@@ -163,3 +163,55 @@ def test_real_shared_repository_selects_only_job_archives(
         assert all("--glob-archives=" in " ".join(cmd) for cmd in calls if cmd[:2] == ["list", "--json"])
     finally:
         tester.close()
+
+
+@pytest.mark.parametrize("fault,expected_code", [
+    ("changed_stream", "RT_SAMPLE_CHECKSUM_MISMATCH"),
+    ("missing_reference", "RT_SAMPLE_REFERENCE_FAILED"),
+    ("incomplete_extract", "RT_SAMPLE_RESTORE_FAILED"),
+])
+def test_level3_comparison_failures_reject_evidence(
+        tmp_path, monkeypatch, shared_borg_repository, fault, expected_code):
+    """A missing reference, partial read or different byte stream must fail the report."""
+    import hashlib
+
+    tester, repo = _tester(tmp_path, monkeypatch)
+    repository, env = shared_borg_repository
+    tester.args.force = True
+    tester.test_level = 3
+    repo.update(path=repository, encryption="none", passphrase_file="", archive_prefix="fotos-backup")
+    repo["restore_test_policy"]["level"] = 3
+    monkeypatch.setattr(tester, "_env", lambda *_a, **_k: env)
+    original = tester._borg
+
+    def borg(command, env, **kwargs):
+        if fault == "missing_reference" and "{sha256}" in command:
+            return subprocess.CompletedProcess(command, 0, "", "")
+        if command[:2] == ["extract", "--stdout"]:
+            if fault == "changed_stream":
+                consume = kwargs["consume"]
+                kwargs["consume"] = lambda data: consume(data.upper())
+            elif fault == "incomplete_extract":
+                kwargs["consume"](b"partial")
+                return subprocess.CompletedProcess(command, 2, "", "read error")
+        return original(command, env, **kwargs)
+
+    monkeypatch.setattr(tester, "_borg", borg)
+    try:
+        assert tester.test_repo(repo) == 1
+        report = _report(tester, repo)
+        assert report["failure_code"] == expected_code
+        assert report["test_result"] == "failed"
+        assert next(s for s in report["steps"] if s["step_id"] == "integrity_check")["status"] == "failed"
+        level3 = report["level3_details"]
+        assert (level3["success_count"], level3["failed_count"]) == (0, 1)
+        file, = level3["comparisons"]
+        assert file["path"] == "source/content.txt"
+        if fault == "changed_stream":
+            content = b"restore evidence for issue 753\n"
+            assert file["expected"] == hashlib.sha256(content).hexdigest()
+            assert file["actual"] == hashlib.sha256(content.upper()).hexdigest()
+        else:
+            assert "actual" not in file
+    finally:
+        tester.close()

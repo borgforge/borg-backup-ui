@@ -393,6 +393,38 @@ class RestoreTest:
         return run_borg(args, env, self.borg_timeout if timeout is None else timeout, consume,
                         cancel_requested=self.cancel_requested)
 
+    def _compare_sample_file(self, archive: str, path: str, env: dict) -> dict:
+        """Compare a streamed extraction with Borg's separately read archive digest.
+
+        Return the exact path, available SHA-256 values and the comparison status.
+        Missing, ambiguous or invalid references and incomplete reads fail closed.
+        """
+        target = ["--", archive, f"pf:{path}"]
+        result = {"path": path, "status": "reference_failed"}
+        reference = self._borg(["list", "--json-lines", "--format", "{sha256}", *target],
+                               env, timeout=self.dryrun_timeout)
+        if reference.returncode != 0:
+            return result
+        try:
+            item = json.loads(reference.stdout)
+        except ValueError:
+            return result
+        if (not isinstance(item, dict) or item.get("path") != path or item.get("type") != "-"
+                or item.get("healthy") is not True
+                or not isinstance(item.get("sha256"), str)
+                or not re.fullmatch(r"[a-f0-9]{64}", item["sha256"])):
+            return result
+        result["expected"] = item["sha256"]
+        digest = hashlib.sha256()
+        extract = self._borg(["extract", "--stdout", *target], env, timeout=self.dryrun_timeout,
+                             consume=digest.update)
+        if extract.returncode != 0:
+            result["status"] = "extract_failed"
+            return result
+        result["actual"] = digest.hexdigest()
+        result["status"] = "matched" if result["actual"] == result["expected"] else "mismatch"
+        return result
+
     def _list_sample(self, path: str, archive: str, env: dict, limit: int, *, first: bool = False):
         """Return Borg's result and a bounded file sample with an exact count."""
         from restore_test_io import ArchiveSample
@@ -576,6 +608,8 @@ class RestoreTest:
             "network": "RT_NETWORK_ERROR",
             "archive_missing": "RT_ARCHIVE_MISSING",
             "sample_restore_failed": "RT_SAMPLE_RESTORE_FAILED",
+            "sample_checksum_mismatch": "RT_SAMPLE_CHECKSUM_MISMATCH",
+            "sample_reference_failed": "RT_SAMPLE_REFERENCE_FAILED",
             "unknown": "RT_UNKNOWN",
             "none": "",
         }
@@ -1108,32 +1142,33 @@ class RestoreTest:
                     exit_code = 1
                     error_category = "archive_missing"
                     error_details = "No regular files found for the Level 3 sample"
-                checksums: list = []
-                failed_files: list = []
-                for fpath in sample:
-                    sha = hashlib.sha256()
-                    proc = self._borg(["extract", "--stdout", f"{path}::{last_archive}", fpath],
-                                      env, timeout=self.dryrun_timeout, consume=sha.update)
-                    if proc.returncode == 0:
-                        checksums.append(f"{fpath}:{sha.hexdigest()}")
-                    else:
-                        failed_files.append(fpath)
-                l3["success_count"] = len(checksums)
-                l3["failed_count"] = len(failed_files)
-                l3["checksums"] = checksums
-                l3["failed_files"] = failed_files
-                if failed_files:
+                comparisons = [self._compare_sample_file(f"{path}::{last_archive}", fpath, env)
+                               for fpath in sample]
+                l3["comparisons"] = comparisons
+                l3["checksums"] = [f"{c['path']}:{c['actual']}" for c in comparisons if c["status"] == "matched"]
+                failures = [c for c in comparisons if c["status"] != "matched"]
+                l3["failed_files"] = [c["path"] for c in failures]
+                l3["success_count"] = len(l3["checksums"])
+                l3["failed_count"] = len(failures)
+                if failures:
                     exit_code = 1
-                    error_category = "sample_restore_failed"
-                    error_details = f"Sample restore: {len(failed_files)}/{len(sample)} files failed"
+                    failure_types = {c["status"] for c in failures}
+                    if "mismatch" in failure_types:
+                        error_category = "sample_checksum_mismatch"
+                    elif "reference_failed" in failure_types:
+                        error_category = "sample_reference_failed"
+                    else:
+                        error_category = "sample_restore_failed"
+                    error_details = f"Sample verification: {len(failures)}/{len(sample)} files failed"
+                    self.log(f"  ERROR {self._failure_code_from_category(error_category)}: {error_details}")
 
             if exit_code == 0:
                 steps.append({
                     "step_id": "integrity_check",
-                    "status": "passed",
+                    "status": "passed" if l3["enabled"] else "not_tested",
                     "duration_ms": 0,
-                    "message": "Integrity/sample check succeeded",
-                    "command": "sha256 sample compare",
+                    "message": "Sample SHA-256 matched archive reference" if l3["enabled"] else "Not tested (Level 2)",
+                    "command": "borg list {sha256} / borg extract --stdout" if l3["enabled"] else "",
                     "error_code": "",
                     "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                 })
@@ -1153,7 +1188,7 @@ class RestoreTest:
                     "status": "failed",
                     "duration_ms": 0,
                     "message": "Integrity/sample check failed",
-                    "command": "sha256 sample compare",
+                    "command": "borg list {sha256} / borg extract --stdout",
                     "error_code": code,
                     "timestamp": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                 })
@@ -1235,6 +1270,7 @@ class RestoreTest:
             "failure_code": failure_code,
             "failure_hint": failure_hint,
             "level3_details": l3_details or {
+                "comparisons": [],
                 "enabled": False, "sample_size": self.sample_size,
                 "success_count": 0, "failed_count": 0, "checksums": [], "failed_files": [],
             },

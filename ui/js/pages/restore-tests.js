@@ -1054,7 +1054,9 @@ function renderRTLevelEvidence(t, steps) {
     }
     const l3 = t.level3_details || {};
     const count = Number(l3.success_count);
-    return `<div class="rt-level-row"><span class="rt-level-tag">L${group.level}</span><div><strong>${escHtml(restoreTestsT(`scopeL${group.level}`))}</strong><small>${escHtml(restoreTestsT(`scopeL${group.level}Detail`))}</small>${included && group.level === 3 && l3.enabled === true && Number.isFinite(count) ? `<small>${escHtml(restoreTestsT('sampleReadCount', {count}))}</small>` : ''}</div><span class="rt-attempt-status ${status}">${restoreTestsStatusIcon(status)}${escHtml(restoreTestsT(label))}</span></div>`;
+    const comparing = group.level === 3 && Array.isArray(l3.comparisons);
+    const scopeKey = comparing ? 'scopeL3Compare' : `scopeL${group.level}`;
+    return `<div class="rt-level-row"><span class="rt-level-tag">L${group.level}</span><div><strong>${escHtml(restoreTestsT(scopeKey))}</strong><small>${escHtml(restoreTestsT(`${scopeKey}Detail`))}</small>${included && group.level === 3 && l3.enabled === true && Number.isFinite(count) ? `<small>${escHtml(restoreTestsT(comparing ? 'sampleMatchCount' : 'sampleReadCount', {count}))}</small>` : ''}</div><span class="rt-attempt-status ${status}">${restoreTestsStatusIcon(status)}${escHtml(restoreTestsT(label))}</span></div>`;
   }).join('')}</section>`;
 }
 
@@ -1146,6 +1148,8 @@ function renderRTStepsTable(steps, report = {}) {
     const st = String(s.status || '').toLowerCase();
     const statusText = st === 'passed' ? 'OK' : (st === 'failed' ? restoreTestsT('failed') : (st === 'not_tested' ? restoreTestsT('notTested') : st));
     const statusClass = st === 'passed' ? 'success' : (st === 'failed' ? 'error' : 'warning');
+    const legacyCompare = s.command === 'sha256 sample compare' && !Array.isArray(report.level3_details?.comparisons);
+    const command = legacyCompare ? restoreTestsT('legacyNoComparison') : s.command;
     const evidence = renderRTStepDetails(s, report) + rtStepDetailsBlock([[restoreTestsT('errorCode'), s.error_code]]);
     return `<div class="rt-step-row">
       <div class="rt-step-index">${i + 1}</div>
@@ -1154,7 +1158,7 @@ function renderRTStepsTable(steps, report = {}) {
           <div class="rt-step-title">${escHtml(rtStepLabel(String(s.step_id || '')))}</div>
         </div>
         <div class="rt-step-message">${escHtml(restoreTestStepMessage(s))}</div>
-        <div class="rt-step-command">${escHtml(s.command || '—')}</div>
+        <div class="rt-step-command">${escHtml(command || '—')}</div>
         ${evidence ? `<details class="rt-check-evidence"><summary>${escHtml(restoreTestsT('checkEvidence'))}</summary>${evidence}</details>` : ''}
       </div>
       <span class="rt-step-status ${statusClass}">${escHtml(statusText || '—')}</span>
@@ -1290,6 +1294,17 @@ function rtStepDetailsBlock(items) {
 }
 
 function rtStepChecksumsBlock(l3) {
+  if (Array.isArray(l3?.comparisons)) {
+    if (!l3.comparisons.length) return '';
+    const rows = l3.comparisons.map(item => `<div class="rt-checksum-row ${item.status === 'matched' ? '' : 'failed'}">
+      <strong class="rt-checksum-path">${escHtml(item.path)}</strong>
+      <span>${escHtml(restoreTestsT(`sampleComparison.${item.status}`))}</span>
+      ${rtStepDetailsBlock([
+        [restoreTestsT('sampleExpected'), item.expected, true],
+        [restoreTestsT('sampleActual'), item.actual, true],
+      ])}</div>`).join('');
+    return `<details class="rt-step-detail-section"><summary>${escHtml(restoreTestsT('sampleFiles', {count: l3.comparisons.length}))}</summary><div class="rt-checksum-list">${rows}</div></details>`;
+  }
   const checksums = (l3?.checksums || []).map((item) => {
     const raw = String(item || '');
     const sep = raw.lastIndexOf(':');

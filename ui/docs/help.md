@@ -246,7 +246,7 @@ Die Planung bündelt die Informationen in vier Spalten, gegliedert nach Standort
 
 - **L1:** Archivliste und Metadaten; kein vollständiger Datencheck.
 - **L2:** `borg extract --dry-run` liest Daten und prüft sie mit Borg, schreibt aber keine wiederhergestellten Nutzdateien.
-- **L3:** Zusätzlich ausgewählte Dateien über `--stdout` lesen und SHA-256 berechnen; kein unabhängiger Soll-Hash-Vergleich.
+- **L3:** Zusätzlich ausgewählte Dateien über `--stdout` lesen und SHA-256 mit dem separat von Borg aus derselben Archivdatei berechneten Sollwert vergleichen. Abweichungen und fehlende Sollwerte lassen den Test fehlschlagen.
 
 Tests wählen das neueste Archiv passend zu den aktuellen oder historischen
 Archivpräfixen des Jobs. Fehlt ein Treffer, schlägt der Test fehl.
