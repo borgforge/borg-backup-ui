@@ -108,10 +108,9 @@ def test_interrupted_ordered_stop_retains_only_attempted_targets(run_backup, mon
         assert batch == ["first"]
 
     monkeypatch.setattr(docker_manager, "DockerManager", RealDockerManager)
-    monkeypatch.setattr(docker_manager, "docker_available", lambda: True)
-    monkeypatch.setattr(docker_manager, "_get_running_ids", lambda: ["first", "second", "last"])
+    monkeypatch.setattr(docker_manager, "_docker_query", lambda *args: "")
+    monkeypatch.setattr(docker_manager, "_get_running_ids", lambda **_: ["first", "second", "last"])
     monkeypatch.setattr(docker_manager, "_get_container_name", str)
-    monkeypatch.setattr(RealDockerManager, "_log_running_containers", staticmethod(lambda ids: None))
     monkeypatch.setattr(RealDockerManager, "_docker_stop", stop_or_exit)
 
     process = multiprocessing.get_context("fork").Process(target=state.run)

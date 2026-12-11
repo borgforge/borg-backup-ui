@@ -702,7 +702,7 @@ def main() -> int:
     )
     from lib.borg_runner import BorgConfig, BorgRunner, borg_job_exit_code, parse_borg_stats  # type: ignore
     from lib.notifications import MailConfig  # type: ignore
-    from lib.docker_manager import DockerConfig, DockerManager  # type: ignore
+    from lib.docker_manager import DockerConfig, DockerInventoryError, DockerManager  # type: ignore
     from lib.vm_manager import VmConfig, VmManager, VmShutdownError  # type: ignore
 
     job_config = BackupJobConfig.from_config(env)
@@ -1007,7 +1007,7 @@ def main() -> int:
             return 130
         result_code = 2
         return 2
-    except (RequiredSourcePathsMissing, UsbMountAccessError, VmShutdownError):
+    except (RequiredSourcePathsMissing, UsbMountAccessError, VmShutdownError, DockerInventoryError):
         result_code = 2
         return 2
     except Exception:

@@ -289,6 +289,8 @@ Eingeklappte Karten zeigen Fehler, Warnungen, übersprungene oder abgebrochene L
 
 Ein aktiver Borg-Schritt wird mit einem Interrupt beendet. Wird der Abbruch während des Stoppens von Docker-Containern oder VMs angefordert, beendet die Anwendung zunächst den bereits begonnenen Stoppvorgang vollständig. Danach werden die zuvor laufenden Container beziehungsweise VMs automatisch wieder gestartet. Während dieser Wiederherstellung ist kein weiterer Abbruch möglich. Schlägt der Neustart eines Containers oder einer VM fehl, endet der Lauf als Fehler und **Systemzustand & Migration** zeigt den offenen Runtime-Recovery-Hinweis.
 
+Bei aktivierter Docker-Steuerung muss der Job den Docker-Dienst erreichen und die Liste der laufenden Container erfolgreich abfragen können. Schlägt die Abfrage oder die Kontrolle nach dem Stoppen fehl, bricht der Job vor der Archiverstellung mit einer Fehlermeldung ab. Ist die Abfrage erfolgreich und kein betroffener Container läuft, setzt der Job das Backup fort.
+
 Kann Docker nur einen Teil der vorgesehenen Container stoppen, bricht der Job vor der Archiverstellung ab. Er startet die bereits gestoppten Container wieder. Schlägt ein Neustart fehl, zeigt **Systemzustand & Migration** die Container, die noch geprüft werden müssen.
 
 > **Hinweis:** Ein kontrolliert abgebrochener Lauf wird als **Abgebrochen** gespeichert. Die Anwendung startet nach einem Abbruch nicht automatisch `borg check`, entfernt keine Borg-Locks und repariert kein Repository. Prüfen Sie bei auffälligen Borg-Meldungen das Log und verwenden Sie die Repository-Wartung gezielt.

@@ -15,6 +15,8 @@ def test_stop_selected_stops_only_selected_running_containers(monkeypatch):
     stop_calls = []
 
     def fake_run(cmd, **_kwargs):
+        if cmd == ["docker", "info"]:
+            return subprocess.CompletedProcess(cmd, 0, "", "")
         if cmd[:3] == ["docker", "stop", "-t"]:
             stop_calls.append(cmd)
             for cid in cmd[4:]:
@@ -29,7 +31,6 @@ def test_stop_selected_stops_only_selected_running_containers(monkeypatch):
             )
         raise AssertionError(cmd)
 
-    monkeypatch.setattr(docker_manager, "docker_available", lambda: True)
     monkeypatch.setattr(docker_manager.subprocess, "run", fake_run)
     monkeypatch.setattr(docker_manager.time, "sleep", lambda _seconds: None)
     monkeypatch.setattr(
@@ -61,6 +62,8 @@ def test_stop_except_selected_keeps_selected_running_containers(monkeypatch):
     stop_calls = []
 
     def fake_run(cmd, **_kwargs):
+        if cmd == ["docker", "info"]:
+            return subprocess.CompletedProcess(cmd, 0, "", "")
         if cmd[:3] == ["docker", "stop", "-t"]:
             stop_calls.append(cmd)
             for cid in cmd[4:]:
@@ -75,7 +78,6 @@ def test_stop_except_selected_keeps_selected_running_containers(monkeypatch):
             )
         raise AssertionError(cmd)
 
-    monkeypatch.setattr(docker_manager, "docker_available", lambda: True)
     monkeypatch.setattr(docker_manager.subprocess, "run", fake_run)
     monkeypatch.setattr(docker_manager.time, "sleep", lambda _seconds: None)
     monkeypatch.setattr(
