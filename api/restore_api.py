@@ -285,6 +285,7 @@ def _history_summary_from_run(run: dict) -> dict:
         "items": run.get("items") or [],
         "counts": run.get("counts"),
         "counts_complete": bool(run.get("counts_complete", False)),
+        "attribute_warning_count": run.get("attribute_warning_count", 0),
         "target_dir": run.get("target_dir") or "",
         "destination_path": run.get("destination_path") or "",
         "conflict_mode": run.get("conflict_mode") or "",
@@ -955,6 +956,25 @@ def restore_precheck(
         guard.cleanup()
 
 
+def _extract_diagnostic(line: str) -> tuple[str, bool]:
+    """Decode a Borg JSON log line for display and identify xattr write warnings.
+
+    Unknown records and non-JSON diagnostics cannot authorize publishing a stage.
+    """
+    try:
+        record = json.loads(line)
+    except ValueError:
+        return line, False
+    if not isinstance(record, dict) or not isinstance(record.get("message"), str):
+        return line, False
+    message = record["message"]
+    attribute_warning = (
+        record.get("type") == "log_message" and record.get("levelname") == "WARNING"
+        and record.get("name") == "borg.xattr" and message.startswith("when setting extended attribute ")
+    )
+    return message or line, attribute_warning
+
+
 def start_restore(
     config: dict,
     job_key: str,
@@ -969,6 +989,12 @@ def start_restore(
     dry_run: bool = False,
     status_cb=None,
 ) -> dict:
+    """Extract a selection into staging, validate it and publish using conflict_mode.
+
+    Return per-item results, counts and attribute_warning_count. A real extraction
+    may continue after Borg exit 1 only when every diagnostic is an xattr write
+    warning. Other extraction failures raise before publishing any staged data.
+    """
     job_key = _validate_job_key(job_key)
     archive = _validate_archive_name(archive)
     from smb_mount import ensure_smb_mount_for_job
@@ -1078,7 +1104,7 @@ def start_restore(
         if status_cb:
             status_cb({"phase": "extract", "staging_path": "" if dry_run else str(extract_cwd)})
         patterns = [("pp:" if item["type"] == "d" else "pf:") + item["path"] for item in pending]
-        cmd = ["borg", "extract", f"{info['repo']}::{archive}", *patterns,
+        cmd = ["borg", "extract", "--log-json", f"{info['repo']}::{archive}", *patterns,
                "--strip-components", str(plan["strip_components"])]
         if dry_run:
             cmd.append("--dry-run")
@@ -1104,12 +1130,20 @@ def start_restore(
             )
         except Exception:
             wd_thread = None
+        attribute_warning_count = 0
+        other_diagnostic = ""
         out_lines: list[str] = []
         if proc.stdout is not None:
             try:
                 for line in proc.stdout:
-                    line = line.rstrip("\n")[:4096]
+                    line = line.rstrip("\n")
                     if line:
+                        message, is_attribute_warning = _extract_diagnostic(line)
+                        line = message[:4096]
+                        if is_attribute_warning:
+                            attribute_warning_count += 1
+                        elif not other_diagnostic:
+                            other_diagnostic = line
                         out_lines.append(line)
                         if len(out_lines) > 400:
                             del out_lines[:-400]
@@ -1125,8 +1159,11 @@ def start_restore(
             wd_stop.set()
             if wd_thread is not None:
                 wd_thread.join(timeout=1.0)
-        if ret != 0:
+        attribute_warning_only = ret == 1 and not dry_run and attribute_warning_count > 0 and not other_diagnostic
+        if ret != 0 and not attribute_warning_only:
             tail = "\n".join(out_lines[-20:]).strip()
+            if other_diagnostic and other_diagnostic not in out_lines[-20:]:
+                tail = other_diagnostic + "\n" + tail
             if cleanup_extract_dir and cleanup_extract_dir.exists():
                 _ensure_restore_path_inside(cleanup_extract_dir, target, allow_missing=False)
                 shutil.rmtree(cleanup_extract_dir, ignore_errors=True)
@@ -1199,6 +1236,7 @@ def start_restore(
         skipped = all(item["skipped"] for item in items)
         return {
             "started": not skipped, "skipped": skipped,
+            "attribute_warning_count": attribute_warning_count,
             "skip_reason_code": "target_exists" if skipped else "",
             "items": items,
             "counts": counts,
@@ -1315,6 +1353,7 @@ def start_restore_async(
             s["phase"] = "done"
             s["finished_at"] = datetime.now().isoformat(timespec="seconds")
             s["destination_path"] = str(result.get("destination_path", "") or "")
+            s["attribute_warning_count"] = result.get("attribute_warning_count", 0)
             s["items"] = result.get("items", [])
             s["counts"] = result.get("counts")
             s["counts_complete"] = bool(result.get("counts_complete", False))
@@ -1370,6 +1409,8 @@ def start_restore_async(
             )
             if result.get("skipped"):
                 _append(f"Skipped: {result.get('reason', 'unknown')}")
+            elif result.get("attribute_warning_count"):
+                _append(f"Restore completed with attribute warnings: {result['destination_path']}")
             elif dry_run:
                 _append("Simulation completed successfully; target files unchanged.")
             else:
@@ -1521,6 +1562,7 @@ def get_restore_state(config: dict, restore_id: str) -> dict:
             "conflict_mode": s.get("conflict_mode", "skip"),
             "preserve_owner": bool(s.get("preserve_owner", False)),
             "counts": copy.deepcopy(s.get("counts")),
+            "attribute_warning_count": s.get("attribute_warning_count", 0),
             "counts_complete": bool(s.get("counts_complete", False)),
             "started_at": s.get("started_at"),
             "finished_at": s.get("finished_at"),

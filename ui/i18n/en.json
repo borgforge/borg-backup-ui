@@ -1926,6 +1926,8 @@
     "runStatus": "Status",
     "runStarted": "Started",
     "runStateRunning": "Running",
+    "completedWithWarnings": "Completed with warnings",
+    "attributeWarningHelp": "The data was restored. Some extended file attributes could not be set at the destination.",
     "runStateDone": "Successful",
     "runStateError": "Error",
     "runStateAborted": "Aborted",

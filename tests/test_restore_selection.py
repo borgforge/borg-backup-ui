@@ -248,3 +248,47 @@ def test_quiet_extract_reports_phases_and_actual_staging_path(archive, monkeypat
     extract = next(command for command in commands if command[1] == 'extract')
     assert '--list' not in extract and '--progress' not in extract
     assert not any(line == 'Test1/file.txt' for line in messages)
+
+
+@pytest.mark.parametrize('case', ['attribute', 'mixed', 'fatal', 'missing', 'silent', 'unstructured'])
+def test_attribute_warning_requires_exclusive_borg_evidence_and_staged_file(archive, monkeypatch, case):
+    """Only publish a complete selection after recognized Borg xattr warnings."""
+    import io
+    import json
+
+    target, run = archive
+    dest = target / 'file.txt'
+    dest.write_text('existing')
+    message = 'when setting extended attribute user.test: [Errno 13] Permission denied'
+    warning = json.dumps(dict(type='log_message', levelname='WARNING', name='borg.xattr', message=message))
+    output = warning
+    if case == 'mixed':
+        # The first warning must remain disqualifying after the display tail rolls over.
+        other = json.dumps(dict(type='log_message', levelname='WARNING', name='borg.archiver', message='read failed'))
+        output = '\n'.join([other] + [warning] * 401)
+    elif case == 'silent':
+        output = ''
+    elif case == 'unstructured':
+        output = message
+
+    class Extract:
+        def __init__(self, cmd, *, cwd, **kwargs):
+            assert '--log-json' in cmd
+            self.stdout = io.StringIO(output)
+            if case != 'missing':
+                (Path(cwd) / 'file.txt').write_text('archived')
+
+        def wait(self):
+            return 2 if case == 'fatal' else 1
+
+    monkeypatch.setattr(restore_api, 'selected_entries', lambda *args: [{'path': 'Backup/file.txt', 'type': '-'}])
+    monkeypatch.setattr(restore_api.subprocess, 'Popen', Extract)
+    if case == 'attribute':
+        result = run(['Backup/file.txt'], 'overwrite')
+        assert result['attribute_warning_count'] == 1
+        assert dest.read_text() == 'archived'
+    else:
+        with pytest.raises(RuntimeError, match={'mixed': 'read failed', 'missing': 'missing'}.get(case)):
+            run(['Backup/file.txt'], 'overwrite')
+        assert dest.read_text() == 'existing'
+    assert not list(target.glob('.bbui-restore-stage-*'))

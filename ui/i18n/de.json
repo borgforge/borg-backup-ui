@@ -1926,6 +1926,8 @@
     "runStatus": "Status",
     "runStarted": "Gestartet",
     "runStateRunning": "Läuft",
+    "completedWithWarnings": "Mit Warnungen abgeschlossen",
+    "attributeWarningHelp": "Die Daten wurden wiederhergestellt. Einige erweiterte Dateiattribute konnten am Ziel nicht gesetzt werden.",
     "runStateDone": "Erfolgreich",
     "runStateError": "Fehler",
     "runStateAborted": "Abgebrochen",

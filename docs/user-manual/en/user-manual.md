@@ -882,6 +882,8 @@ The compact view shows the archive, selection, destinations, conflict strategy a
 
 Extraction first writes into the displayed hidden `.bbui-restore-stage-…` folder inside the destination. After extraction and path validation, entries are moved to their final paths. Existing destination files remain untouched during extraction.
 
+If Borg only warns that extended attributes could not be set, the validated selection is published using the chosen conflict strategy. The live result and restore history show **Completed with warnings**. The log contains the attribute diagnostic. Other extraction failures stop the restore before publication.
+
 Successful completion shows the number of restored files and folders; links and other entries are counted separately. Counts exclude unchanged destination files and synthetic parent folders needed only to build the destination path. Skipped selections are listed separately. Simulations write no files and do not display restored counts. Failures have no complete final count; completed selections and technical error details remain available.
 
 ![Restore destination and conflict strategy](../assets/en/current/restore-target.png)
