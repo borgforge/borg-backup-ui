@@ -3395,7 +3395,7 @@
       "runtimeRecoveryAttention": "Check Docker/VM restart state",
       "runtimeRecoveryDetail": "{kind} · {state} · {count} target(s) · stopped: {stoppedAt}",
       "runtimeRecoveryIntentDetail": "{kind} · {state} · {count} target(s) · shutdown planned: {stoppedAt}",
-      "runtimeRecoveryCheckShutdown": "Before resolving: check that the VMs are running and no shutdown is still pending. Restart stopped guests manually if needed.",
+      "runtimeRecoveryCheckShutdown": "Before resolving: check that the listed containers or VMs are running and no stop is still pending. Restart stopped workloads manually if needed.",
       "runtimeRecoveryAck": "Mark as resolved",
       "runtimeRecoveryAckTitle": "Resolve recovery note",
       "runtimeRecoveryAckMessage": "Confirm only after the affected Docker containers or VMs have been checked or started manually. The note will be removed afterwards.",

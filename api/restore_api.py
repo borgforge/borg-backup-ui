@@ -167,6 +167,19 @@ def _ensure_restore_path_inside(path: Path, root: Path, *, allow_missing: bool =
     return path
 
 
+def _restore_entry_mode(path: Path, root: Path) -> int:
+    """Return lstat mode for an entry under a canonical restore or staging root.
+
+    Parent directories must stay on the planned path. The final component can
+    be an archived symlink with any link text. Missing entries raise OSError.
+    """
+    if not path.is_relative_to(root) or ".." in path.relative_to(root).parts:
+        raise ValueError("Restore entry is outside the target directory")
+    if path != root and path.parent.resolve(strict=True) != path.parent:
+        raise ValueError("Restore entry parent contains a symbolic link")
+    return path.lstat().st_mode
+
+
 def _make_restore_stage_dir(target: Path) -> Path:
     """Create an exclusive staging directory inside the validated restore target."""
     for _ in range(10):
@@ -201,11 +214,10 @@ def _validate_and_count_restore_stage(stage: Path, items: list[dict]) -> dict:
     for root, dirs, files in os.walk(stage, onerror=walk_error):
         for name in dirs + files:
             path = Path(root) / name
-            _ensure_restore_path_inside(path, stage, allow_missing=False)
+            mode = _restore_entry_mode(path, stage)
             key = owner(path.relative_to(stage).as_posix())
             if key is None:
                 continue
-            mode = path.lstat().st_mode
             kind = ("symlinks" if stat.S_ISLNK(mode) else "directories" if stat.S_ISDIR(mode)
                     else "files" if stat.S_ISREG(mode) else "other")
             counts[key][kind] += 1
@@ -1007,45 +1019,32 @@ def start_restore(
         target_gid = int(target_stat.st_gid)
 
         def _apply_target_owner(path: Path) -> None:
-            """Set owner/group recursively to target directory ownership."""
-            _ensure_restore_path_inside(path, target)
-            try:
-                os.lchown(path, target_uid, target_gid)
-            except OSError:
-                pass
-            if path.is_dir() and not path.is_symlink():
-                for root, dirs, files in os.walk(path):
-                    root_p = Path(root)
-                    _ensure_restore_path_inside(root_p, target)
-                    try:
-                        os.lchown(root_p, target_uid, target_gid)
-                    except OSError:
-                        pass
-                    for name in dirs:
-                        p = root_p / name
-                        _ensure_restore_path_inside(p, target)
-                        try:
-                            os.lchown(p, target_uid, target_gid)
-                        except OSError:
-                            pass
-                    for name in files:
-                        p = root_p / name
-                        _ensure_restore_path_inside(p, target)
-                        try:
-                            os.lchown(p, target_uid, target_gid)
-                        except OSError:
-                            pass
+            """Apply target ownership to entries without following archived links."""
+            def set_owner(entry: Path) -> int:
+                """Apply ownership to the entry itself and return its lstat mode."""
+                mode = _restore_entry_mode(entry, target)
+                try:
+                    os.lchown(entry, target_uid, target_gid)
+                except OSError:
+                    pass
+                return mode
+
+            mode = set_owner(path)
+            if stat.S_ISDIR(mode):
+                for root, dirs, files in os.walk(path, followlinks=False):
+                    for name in dirs + files:
+                        set_owner(Path(root) / name)
 
         def _merge_replace(src: Path, dst: Path) -> None:
             """
             Merge src into dst and replace only conflicting paths.
             Unrelated existing files in dst stay untouched.
             """
-            _ensure_restore_path_inside(src, target, allow_missing=False)
+            src_mode = _restore_entry_mode(src, extract_cwd)
             _ensure_restore_path_inside(dst, target)
             if dst.is_symlink():
                 raise ValueError("Restore destination contains a symbolic link; choose another target directory")
-            if src.is_dir() and not src.is_symlink():
+            if stat.S_ISDIR(src_mode):
                 if dst.exists() and not dst.is_dir():
                     _ensure_restore_path_inside(dst, target, allow_missing=False)
                     dst.unlink()
@@ -1069,7 +1068,7 @@ def start_restore(
                     dst.unlink()
             _ensure_restore_path_inside(dst.parent, target, allow_missing=False)
             shutil.move(str(src), str(dst))
-            _ensure_restore_path_inside(dst, target, allow_missing=False)
+            _restore_entry_mode(dst, target)
 
         # Stage on the target filesystem. Extraction failure does not overwrite
         # existing destination files. One extract preserves multi-selection layout.
@@ -1145,8 +1144,12 @@ def start_restore(
         item_counts = _validate_and_count_restore_stage(extract_cwd, pending)
         for item in pending:
             src = extract_cwd / item["relative_path"]
-            if not src.exists() and not src.is_symlink():
-                raise RuntimeError(f"Extract succeeded, but selected path is missing: {item['path']}")
+            try:
+                mode = _restore_entry_mode(src, extract_cwd)
+            except FileNotFoundError as exc:
+                raise RuntimeError(f"Extract succeeded, but selected path is missing: {item['path']}") from exc
+            if item["direct_contents"] and not stat.S_ISDIR(mode):
+                raise ValueError("Expected an extracted directory for direct contents restore")
         if status_cb:
             status_cb({"phase": "publish"})
         for item in pending:

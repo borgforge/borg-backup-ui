@@ -2,13 +2,22 @@
 
 ## Release status and ownership
 
-Published stable **2026.11.26.1157** contains the custom CPython 3.13.18
-runtime with SQLite 3.54.1. The source update in #756 selects unmodified supplier
-Python **3.14.10+20261201**, retaining SQLite 3.54.1 and updating OpenSSL to
-3.5.10. This is not a stable-release announcement. See the
-[Python 3.14 review](python-3.14-review.md) for supplier identities, native
-advisories, the #733 regression and acceptance evidence. Test publication and
-real Unraid acceptance precede a separate, explicitly authorized stable release.
+Stable **2026.12.09.2238** ships bundled Python **3.14.10+20261201**.
+For #798 and #799 the test candidate uses **3.14.11+20261208** with
+SQLite 3.55.0, libffi 3.8.3, xz 5.8.5 and OpenSSL 3.5.10. The lock records
+the full and stripped archive hashes and the executed native versions.
+[Supplier release](https://github.com/astral-sh/python-build-standalone/releases/tag/20261208)
+
+CPython fixes the 3.14.10 hashlib FIPS regression (CVE-2026-119170).
+The supplier now distributes many stdlib extensions as shared objects.
+The SQLite symbol probe uses the loaded extension, and the curses and
+readline modules resolve the bundled ncurses library. Packaging excludes
+the Tcl/Tk extensions and their versioned support directories.
+[CPython release notes](https://github.com/python/cpython/blob/v3.14.11/Misc/NEWS.d/3.14.11.rst)
+
+The [initial Python 3.14 review](python-3.14-review.md) records the series
+migration and #733 regression. Use the manual Unraid matrix below before
+stable promotion.
 
 The Borg Backup UI maintainer owns Python/native-library updates, triage and
 compatibility testing. The daily monitor does not update hosts or authorize
@@ -24,7 +33,7 @@ is merged before its stable release, both builds remain monitored; duplicate
 findings are grouped. Older releases without private Python do not create a
 fictitious shipped-runtime baseline. The initial supplier is
 [Astral python-build-standalone](https://docs.astral.sh/python-build-standalone/),
-CPython 3.14.10, ordinary GIL, x86_64-unknown-linux-gnu (not v2/v3).
+CPython 3.14, ordinary GIL, x86_64-unknown-linux-gnu (not v2/v3).
 The accepted series are deliberately bounded; Python 3.15 remains deferred in
 #705. External Python 3.10 through 3.14 must pass the same import/operation probe.
 The bundled runtime is preferred by default (#767). External providers require
