@@ -489,11 +489,17 @@ function _stopRestorePolling() {
   }
 }
 
+/** Return the display state for a run while keeping "done" terminal for polling. */
+function restoreDisplayState(run) {
+  return run.state === 'done' && !run.skipped && run.attribute_warning_count > 0 ? 'warning' : run.state;
+}
+
 function restoreRunStateLabel(state) {
   const key = String(state || '').toLowerCase();
   return ({
     running: restoreT('runStateRunning'),
     done: restoreT('runStateDone'),
+    warning: restoreT('completedWithWarnings'),
     error: restoreT('runStateError'),
     aborted: restoreT('runStateAborted'),
   })[key] || key || '—';
@@ -503,6 +509,7 @@ function restoreRunStateClass(state) {
   const key = String(state || '').toLowerCase();
   if (key === 'running') return 'ui-badge--running';
   if (key === 'done') return 'ui-badge--success';
+  if (key === 'warning') return 'ui-badge--warning';
   if (key === 'error' || key === 'aborted') return 'ui-badge--error';
   return 'ui-badge--disabled';
 }
@@ -598,7 +605,7 @@ function renderRestoreHistory(payload) {
   content.innerHTML = rows.map((run) => {
     const id = String(run.restore_id || '');
     const selected = id && id === restoreState.historyDetailId;
-    const state = String(run.state || '');
+    const state = restoreDisplayState(run);
     return `<article class="restore-history-card ${selected ? 'is-selected' : ''}" data-restore-history-id="${escHtml(id)}">
       <div class="restore-run-main">
         <strong>${escHtml(run.job_name || restoreJobName(run.job_key))}</strong>
@@ -693,9 +700,10 @@ function renderRestoreHistoryDetail(detail) {
   if (!target) return;
   const lines = Array.isArray(detail.lines) ? detail.lines : [];
   const error = restoreFailureMessage(detail);
+  const state = restoreDisplayState(detail);
   target.innerHTML = `<div class="restore-history-detail-grid">
     <div><small>${escHtml(restoreT('historyRestoreId'))}</small><strong>${escHtml(id)}</strong></div>
-    <div><small>${escHtml(restoreT('runStatus'))}</small><strong><span class="ui-badge ${restoreRunStateClass(detail.state)}">${escHtml(restoreRunStateLabel(detail.state))}</span></strong></div>
+    <div><small>${escHtml(restoreT('runStatus'))}</small><strong><span class="ui-badge ${restoreRunStateClass(state)}">${escHtml(restoreRunStateLabel(state))}</span></strong></div>
     <div><small>${escHtml(restoreT('sourcePath'))}</small><strong>${escHtml((detail.source_paths || [detail.source_path]).filter(Boolean).join(' · ') || '—')}</strong></div>
     <div><small>${escHtml(restoreT('targetDirectory'))}</small><strong>${escHtml(detail.target_dir || '—')}</strong></div>
     <div><small>${escHtml(restoreT('destinationLabel'))}</small><strong>${escHtml(detail.destination_path || '—')}</strong></div>
@@ -704,6 +712,7 @@ function renderRestoreHistoryDetail(detail) {
     <div><small>${escHtml(restoreT('preserveOwnerShort'))}</small><strong>${escHtml(detail.preserve_owner ? restoreT('yes') : restoreT('no'))}</strong></div>
   </div>
   ${restoreCountSummary(detail)}
+  ${state === 'warning' ? `<p>${escHtml(restoreT('attributeWarningHelp'))}</p>` : ''}
   ${detail.items?.length ? `<ul class="restore-history-items">${detail.items.map(item => `<li>${escHtml(item.path)} → ${escHtml(item.destination_path)}${item.skipped ? ' (' + escHtml(restoreT('mappingSkip')) + ')' : ''}</li>`).join('')}</ul>` : ''}
   ${error ? `<div class="restore-history-error">${escHtml(error)}</div>` : ''}
   <details class="restore-history-log"><summary>${escHtml(restoreT('historyLog'))}</summary><pre>${escHtml(lines.join('\n') || restoreT('empty'))}</pre></details>`;
@@ -780,8 +789,8 @@ function renderRestoreRunStatus(data, connected = true) {
   if (!panel) return;
   const running = !['done', 'error', 'aborted'].includes(data.state);
   const failed = ['error', 'aborted'].includes(data.state);
-  setRestoreHeaderStatus(!connected ? 'unreachable' : running ? 'running' : failed ? 'failed'
-    : data.skipped ? 'skipped' : data.dry_run ? 'simulation' : 'success');
+  const warned = restoreDisplayState(data) === 'warning';
+  setRestoreHeaderStatus(restoreHeaderState(data, connected));
   // Do not replace focused controls or announce the whole card on every poll.
   const signature = JSON.stringify({...data, duration_seconds: 0, lines: failed ? data.lines : [],
     connected, language: restoreT('runHeading')});
@@ -795,16 +804,16 @@ function renderRestoreRunStatus(data, connected = true) {
   const phase = {starting: 'phasePreparing', preparing: 'phasePreparing', extract: data.dry_run ? 'phaseSimulation' : 'phaseExtract',
     validate: 'phaseValidate', publish: 'phasePublish'}[data.phase] || 'phasePreparing';
   const title = !connected ? 'connectionWaiting' : running ? phase : failed ? 'runFailed'
-    : data.skipped ? 'runSkipped' : data.dry_run ? 'simulationSuccess' : 'runCompleted';
+    : data.skipped ? 'runSkipped' : data.dry_run ? 'simulationSuccess' : warned ? 'completedWithWarnings' : 'runCompleted';
   const description = !connected ? 'connectionWaitingHelp' : running
     ? ({validate: 'validateHelp', publish: 'publishHelp'}[data.phase] || (data.dry_run ? 'runSimulationHelp' : 'runningHelp'))
-    : failed ? 'runFailureHelp' : data.dry_run ? 'simulationNoWrites' : data.skipped ? 'runSkippedHelp' : 'runCompletedHelp';
+    : failed ? 'runFailureHelp' : data.dry_run ? 'simulationNoWrites' : data.skipped ? 'runSkippedHelp' : warned ? 'attributeWarningHelp' : 'runCompletedHelp';
   const selections = data.items?.length ? data.items : (data.source_paths || [data.source_path]).filter(Boolean).map(path => ({path}));
   const skipped = selections.filter(item => item.skipped).length;
   const opened = id => panel.querySelector(`#${id}`)?.open;
   const selectionOpen = opened('restore-run-selection') ?? selections.length <= 3;
   const diagnosticsOpen = opened('restore-run-diagnostics') || false;
-  const statusClass = !connected ? 'waiting' : running ? 'running' : failed ? 'error' : data.skipped ? 'waiting' : 'success';
+  const statusClass = !connected ? 'waiting' : running ? 'running' : failed ? 'error' : (data.skipped || warned) ? 'waiting' : 'success';
   const facts = [
     ['archive', data.archive], ['targetDirectory', data.target_dir],
     ['conflictStrategy', restoreConflictModeLabel(data.conflict_mode)],
@@ -849,7 +858,7 @@ async function _pollRestoreState(restoreId) {
       restoreSetStep(5);
       restoreLoadRuns();
       restoreLoadHistory();
-      setRestoreHeaderStatus(data.state !== 'done' ? 'failed' : data.skipped ? 'skipped' : data.dry_run ? 'simulation' : 'success');
+      setRestoreHeaderStatus(restoreHeaderState(data));
       return;
     }
     restoreState.restorePollTimer = setTimeout(() => _pollRestoreState(restoreId), 1500);
@@ -1768,11 +1777,22 @@ function renderRestorePrecheck(data) {
   }
 }
 
+/** Map a live or retained run to its header label and badge color. */
+function restoreHeaderState(run, connected = true) {
+  if (!connected) return 'unreachable';
+  if (run.state === 'error' || run.state === 'aborted') return 'failed';
+  if (run.state !== 'done') return 'running';
+  if (run.skipped) return 'skipped';
+  if (run.dry_run) return 'simulation';
+  return restoreDisplayState(run) === 'warning' ? 'warning' : 'success';
+}
+
 function setRestoreHeaderStatus(state) {
   const badge = document.getElementById('restore-precheck-badge');
   if (!badge) return;
   const key = {
     success: 'restoreSuccessfulShort',
+    warning: 'completedWithWarnings',
     simulation: 'simulationSuccessShort',
     skipped: 'restoreSkippedShort',
     failed: 'restoreFailedShort',
@@ -1780,7 +1800,7 @@ function setRestoreHeaderStatus(state) {
     unreachable: 'connectionWaiting',
   }[state] || 'precheckSuccessful';
   badge.textContent = restoreT(key);
-  badge.dataset.state = {success: 'success', simulation: 'success', skipped: 'warning',
+  badge.dataset.state = {success: 'success', simulation: 'success', skipped: 'warning', warning: 'warning',
     failed: 'error', running: 'running', unreachable: 'warning'}[state] || 'info';
 }
 

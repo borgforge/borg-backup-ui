@@ -896,6 +896,8 @@ Die kompakte Ansicht zeigt Archiv, Auswahl, Zielpfade, Konfliktstrategie und Eig
 
 Beim Entpacken liegen die Daten zunächst im angezeigten versteckten Zwischenordner `.bbui-restore-stage-…` innerhalb des Ziels. Nach dem Entpacken und der Pfadprüfung werden sie an ihre endgültigen Zielpfade verschoben. Vorhandene Zieldateien bleiben während des Entpackens unberührt.
 
+Wenn Borg ausschließlich vor erweiterten Dateiattributen warnt, die am Ziel nicht gesetzt werden konnten, wird die geprüfte Auswahl mit der gewählten Konfliktstrategie übernommen. Lauf und Restore-Verlauf zeigen **Mit Warnungen abgeschlossen**. Das Protokoll enthält die Attributmeldung. Andere Extraktionsfehler brechen die Wiederherstellung vor der Übernahme ab.
+
 Nach erfolgreichem Abschluss zeigt die Ansicht die Anzahl der übernommenen Dateien und Ordner; Verknüpfungen und sonstige Einträge werden getrennt gezählt. Gezählt werden die wiederhergestellten Einträge, nicht bereits vorhandene, unveränderte Zieldateien oder nur für den Pfadaufbau benötigte Elternordner. Übersprungene Auswahleinträge werden separat genannt. Testläufe schreiben keine Dateien und zeigen deshalb keine Wiederherstellungszählung. Bei Fehlern steht keine vollständige Abschlusszählung zur Verfügung; bereits bereitgestellte Auswahleinträge und technische Fehlerdetails bleiben nachvollziehbar.
 
 ![Restore-Ziel und Konfliktstrategie](../assets/de/current/restore-target.png)
