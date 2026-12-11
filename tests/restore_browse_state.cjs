@@ -630,6 +630,7 @@ test('step five and header distinguish completion, simulation, failure, skipping
   for (const [result, finished, color] of [
     [{state: 'done'}, true, 'success'],
     [{state: 'done', dry_run: true}, true, 'success'],
+    [{state: 'done', attribute_warning_count: 1}, true, 'warning'],
     [{state: 'error', error: 'Destination full'}, false, 'error'],
     [{state: 'aborted'}, false, 'error'],
     [{state: 'done', skipped: true}, false, 'warning'],
