@@ -350,8 +350,7 @@ $admin_accounts = $python_ok ? bbui_load_admin_accounts($PLUGIN_DIR, $python_sta
         OK, <?= htmlspecialchars($python_status['source']) ?> Python <?= htmlspecialchars($python_status['version']) ?> at <code><?= htmlspecialchars($python_status['path']) ?></code>
       <?php else: ?>
         <?= htmlspecialchars($python_status['reason']) ?><br>
-        Borg Backup UI requires <strong>Python 3.10 or newer</strong>.
-        A private runtime is included; the separate Python plugin is not required.
+        Borg Backup UI uses only its bundled Python runtime.
       <?php endif; ?>
     </div>
 

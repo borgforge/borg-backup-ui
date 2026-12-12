@@ -155,9 +155,9 @@ Unter **Einstellungen > About > Drittanbieter** stehen die mitgelieferte Python-
 
 Bei Installation und Dienststart meldet das Plugin, ob die private Python-Laufzeit entpackt oder wiederverwendet wird, und zeigt den ausgewählten Interpreter. Die ausführbare private Laufzeit liegt im eigenen Verzeichnis unter `/usr/local/lib/borg-backup-ui`; Unraids `/run` ist dafür wegen `noexec` ungeeignet.
 
-Die mitgelieferte Python-Laufzeit 3.14 wird standardmäßig verwendet, auch wenn ein anderes Python installiert ist. System-Python, Jobs, Profile und Zugangsdaten bleiben unverändert. Ein laufender Dienst behält seinen Interpreter bis zum Neustart; nach dem Update ohne aktive Jobs neu starten und die Quelle unter **Einstellungen > Systemzustand & Migration** prüfen. Das erste Starten benötigt Platz zum Entpacken der privaten Laufzeit. Ein beschädigtes oder fehlendes Paket führt zu einem Reparaturhinweis und nicht zu einem automatischen Wechsel auf fremdes Python. Entfernen Sie Python 3 for Unraid nur, wenn andere Plugins es nicht benötigen. Zukünftige 7.x-Versionen müssen weiterhin auf Kompatibilität getestet werden.
+Borg Backup UI verwendet ausschließlich die mitgelieferte Python-Laufzeit. Der erste Start benötigt Platz zum Entpacken. Fehlt das Paket oder ist es beschädigt, zeigt das Plugin einen Reparaturhinweis. Andere Plugins und eigene Skripte können weiterhin ein separates Python benötigen.
 
-Für einen bewussten Test mit externem Python 3.10-3.14 kann ein Administrator den Dienst mit `BBUI_PYTHON_PROVIDER=external /etc/rc.d/rc.borg_backup_ui restart` starten. Diese Auswahl gilt für diesen Dienstlauf und wird nicht gespeichert; beim nächsten normalen UI-Neustart oder Reboot wird wieder die mitgelieferte Laufzeit gewählt. Ein ungeeigneter externer Interpreter wird mit einer Fehlermeldung abgewiesen. Seine Sicherheitsupdates bleiben Aufgabe des externen Anbieters.
+Entfernen Sie beim Update die bisherige Option `BBUI_PYTHON_PROVIDER=external` aus eigenen Startbefehlen. Das Plugin ignoriert diese Option. Lassen Sie aktive Jobs fertiglaufen, starten Sie den Dienst neu und prüfen Sie unter **Einstellungen > Systemzustand & Migration** die Quelle **mitgeliefert**.
 
 1. Öffnen Sie in Unraid **Apps**.
 2. Suchen Sie nach **Borg Backup UI** und installieren Sie das Plugin.

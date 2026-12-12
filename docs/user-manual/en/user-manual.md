@@ -147,9 +147,9 @@ Under **Settings > About > Third-party**, the bundled Python version and active 
 
 During installation and service startup, the plugin reports whether the private Python runtime is extracted or reused and displays the selected interpreter. The executable private runtime resides in its own directory under `/usr/local/lib/borg-backup-ui`; Unraid's `/run` is unsuitable because it is mounted with `noexec`.
 
-The bundled Python 3.14 runtime is selected by default, even when another Python is installed. System Python, jobs, profiles and credentials remain unchanged. A running service keeps its interpreter until restart; after upgrading without active jobs, restart and check the source under **Settings > System Health & Migration**. First use needs space to extract the private runtime. A damaged or missing bundle produces a repair message instead of automatically switching to another Python. Remove Python 3 for Unraid only if other plugins do not need it. Future 7.x versions still require compatibility testing.
+Borg Backup UI uses only its bundled Python. First use needs space for extraction. If the bundle is missing or damaged, the plugin shows a repair message. Other plugins and custom scripts may still need a separate Python installation.
 
-For a deliberate external Python 3.10-3.14 test, an administrator can start the service with `BBUI_PYTHON_PROVIDER=external /etc/rc.d/rc.borg_backup_ui restart`. This selection applies to that service run and is not saved; the next ordinary UI restart or reboot selects the bundle again. An unsuitable external interpreter is rejected with an error. Its security updates remain the external provider's responsibility.
+Remove the obsolete `BBUI_PYTHON_PROVIDER=external` setting from custom startup commands. The plugin ignores it. Let active jobs finish, restart the service and verify the **bundled** source under **Settings > System Health & Migration**.
 
 1. Open **Apps** in Unraid.
 2. Search for **Borg Backup UI** and install the plugin.

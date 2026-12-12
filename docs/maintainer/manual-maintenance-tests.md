@@ -69,7 +69,7 @@ notieren. Screenshots sind optional und muessen frei von Secrets sein.
   [Release-Workflow](./release-workflow.md) verifiziert.
 - `./plugin/mr-preflight.sh` war fuer den zu testenden Commit erfolgreich.
 - Das Unraid-Array ist gestartet.
-- Fuer Builds mit #548 beide Laufzeitquellen gemaess [Python-Testmatrix](python-runtime.md) testen; aeltere stabile Versionen brauchen weiterhin externes Python.
+- Auf Unraid 7.x die mitgelieferte Laufzeit gemaess [Python-Testmatrix](python-runtime.md) testen. Unraid 6.x ist ab 6.12.5 installierbar und ungetestet.
 - Fuer den Basistest stehen vier ausschliessliche Testpfade zur Verfuegung:
   - Quelle: `/mnt/user/borg-ui-maintest-source`
   - Repository: `/mnt/user/borg-ui-maintest-repository`
