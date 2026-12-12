@@ -1,12 +1,13 @@
 """Shared backup launch path for individual and grouped starts (#570)."""
 
+import json
 import sys
 from pathlib import Path
 from lifecycle_log import emit_lifecycle
 
 
 def start_backup(config, job_key, *, app_version="", request_id="", source="manual", actor="",
-                 run_id=None, group_env=None, inherited_fds=(), state_sink=None):
+                 run_id=None, group_env=None, inherited_fds=(), state_sink=None, early_run=None):
     """Validate and launch one ordinary backup, returning its immutable run ID.
 
     Missing/disabled jobs and duplicate active jobs raise before launch. Internal
@@ -14,6 +15,7 @@ def start_backup(config, job_key, *, app_version="", request_id="", source="manu
     repository locks, hooks and job configuration retain their usual behavior.
     ``state_sink`` optionally captures the exact subprocess state for a caller
     awaiting completion, independent of subsequent starts of the same job.
+    A validated manual ``early_run`` applies only to this child and only on success.
     """
     from jobs_api import JobManager, discover_jobs, get_job_runtime_state, resolve_data_root, resolve_scripts_dir
     borg_scripts_dir = resolve_scripts_dir(config)
@@ -43,6 +45,8 @@ def start_backup(config, job_key, *, app_version="", request_id="", source="manu
         "BORG_UI_FILE_ACTIVITY_RUN": "1" if getattr(info, "file_activity", False) else "0",
     }
     extra_env.update(group_env or {})
+    if source == "manual" and early_run:
+        extra_env["BORG_UI_EARLY_RUN"] = json.dumps(early_run)
     if extra_env["BORG_UI_FILE_ACTIVITY_RUN"] == "1":
         from jobs_api import _runtime_log_dir
         extra_env["BORG_UI_ACTIVITY_LOG_DIR"] = str(_runtime_log_dir(config))

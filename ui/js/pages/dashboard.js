@@ -572,7 +572,7 @@ function dashboardNextRun(jobKey, enabled) {
   const sched = schedules[jobKey];
   if (!sched) return dashboardT('dashboard.notScheduled');
   if (!sched.enabled) return dashboardT('dashboard.scheduleDisabled');
-  const next = typeof calcNextRun === 'function' ? calcNextRun(sched.cron) : null;
+  const next = sched.next_run_at ? new Date(sched.next_run_at) : (typeof calcNextRun === 'function' ? calcNextRun(sched.cron) : null);
   return next
     ? dashboardFormatNextRunDate(next)
     : (sched.cron || dashboardT('dashboard.unknown'));

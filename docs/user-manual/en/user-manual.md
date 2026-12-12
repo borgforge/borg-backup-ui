@@ -253,6 +253,12 @@ Jobs define which data is backed up and where it is stored. A job contains:
 
 **Next run** shows the scheduled time. The last run time and duration remain separate values.
 
+**Run a backup early**
+
+If you start an individual job manually at 09:00 and its next run is scheduled for 10:00 today, you can select **Skip today's scheduled run at 10:00**. The dialog uses the Unraid server's local time. Leave the box unchecked to keep both runs.
+
+Only a successful backup covers the selected time. You will then receive no overdue reminder for that occurrence even if the server is off at 10:00. Warnings, errors, cancellations and skipped backups leave the scheduled run active. Later dates, job groups and restore tests are unaffected. This option is available for daily, weekly and monthly schedules and for custom schedules supported by the reminder calculation.
+
 Jobs appear as separate compact cards with spacing. The **Single jobs/Job groups** tabs attach directly to the workspace. The **All locations** total and each individual location count use the same subtly outlined badge. A labelled location bar below them shares the surrounding panel, without pills or a dropdown. A dedicated date column shows schedules, the latest restore test and evidence validity. The arrow next to a job opens one detail area with **Workflow** and **Data & settings**. The latter combines storage facts, policy, archive prefix, description, Borg/repository checks and restore evidence. Both views reserve the height of the larger content, so switching does not shift the list. Open details and the selected view survive refreshes.
 
 Subtle markers below the job name identify configured **VMs**, **Docker**, **Database**, **Pre script** and **Post script** options. Script markers reflect current assignments, not historical run results; their tooltip names the script and the post-script execution condition.

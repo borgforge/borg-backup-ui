@@ -1871,9 +1871,9 @@ class BackupUIHandler(BaseHTTPRequestHandler):
         return get_all_runtime_states(self.config)
 
     def _get_schedules(self) -> dict:
-        from schedule_api import get_schedules, prune_orphaned_schedules
+        from schedule_api import schedules_for_ui, prune_orphaned_schedules
         prune_orphaned_schedules(self.config, log_fn=self.log_message)
-        return get_schedules(self.config)
+        return schedules_for_ui(self.config)
 
     def _put_schedule(self) -> dict:
         from schedule_api import save_schedule
@@ -3721,15 +3721,26 @@ class BackupUIHandler(BaseHTTPRequestHandler):
         return stop_group(self.config, body.get("id"), body.get("run_id"))
 
     def _post_run_job(self) -> dict:
+        """Validate an optional same-day choice before starting an individual backup."""
         self._require_data_dir_ready()
         from job_launch import start_backup
+        from schedule_api import early_run_offer, get_schedules, scheduled_run_covered
         body = self._read_json_body()
         session = self._get_current_session_meta() or {}
         source = "schedule" if bool(body.get("scheduled")) else (
             "api-token" if self._has_valid_api_token_header() else "manual")
         actor = _normalize_username(session.get("username", "")) or (
             "scheduler" if source == "schedule" else source)
-        return start_backup(self.config, body.get("job_key", ""), app_version=APP_VERSION,
+        job_key = str(body.get("job_key") or "")
+        offer = body.get("early_run")
+        if source == "schedule" or offer is not None:
+            schedule = get_schedules(self.config).get(job_key) or {}
+            now = datetime.now()
+            if offer is not None and (source != "manual" or offer != early_run_offer(job_key, schedule, now)):
+                raise ApiConflictError("Scheduled time changed. Reopen the start dialog.", "early_run_changed")
+            if source == "schedule" and scheduled_run_covered(schedule, now):
+                return {"started": False, "job_key": job_key, "reason": "already_covered"}
+        return start_backup(self.config, job_key, app_version=APP_VERSION, early_run=offer,
                             request_id=str(getattr(self, "_current_request_id", "") or ""),
                             source=source, actor=actor)
 
