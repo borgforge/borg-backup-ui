@@ -43,13 +43,14 @@ PRODUCTS = {
     'uuid': None, 'tcl': 'tcl:tcl', 'tk': 'tcl:tk',
     'libX11': 'x.org:libx11', 'libXau': 'x.org:libxau', 'libxcb': 'x.org:libxcb',
 }
-CHECKLIST = '''
+REVIEW_TEMPLATE = '''
 
 ## Maintainer review
 
 - [ ] Triage release notes / CVE applicability and fixed versions, including native libraries.
 - [ ] Update the pinned supplier archive and provenance with plugin/python_runtime.py; review licenses and glibc/CPU requirements.
-- [ ] Test both external and private Python, notifications, admin recovery, backup and restore on Unraid 6.12.5 and supported 7.x.
+- [ ] On Unraid 7.x, verify bundled Python at startup, run a backup and restore a file. Compare the restored contents.
+- [ ] {acceptance}
 - [ ] Complete PR CI, publish a test candidate and obtain explicit maintainer test/stable approval before a separate release PR.
 - [ ] Record evidence and any deliberate deferral here. No automatic runtime update is authorized.
 
@@ -57,6 +58,16 @@ Notes outside the monitor block are preserved. Use `status::waiting` or close as
 not planned to defer. NVD findings require applicability review and are not a
 claim that every listed CVE is exploitable in Borg Backup UI.
 '''
+
+
+CHECKLIST = REVIEW_TEMPLATE.format(
+    acceptance='Verify notifications and administrator recovery for any runtime change.')
+REBUILD_CHECKLIST = REVIEW_TEMPLATE.format(
+    acceptance='Same-version rebuild: notifications and administrator recovery are optional. Record any skipped checks.')
+PATCH_CHECKLIST = REVIEW_TEMPLATE.format(
+    acceptance='Patch update: verify notification delivery. Administrator recovery is optional.')
+SERIES_CHECKLIST = REVIEW_TEMPLATE.format(
+    acceptance='Series upgrade: verify notification delivery, administrator recovery and the full compatibility matrix.')
 
 
 @contextmanager
@@ -241,6 +252,13 @@ def release_findings(lock: dict, pep: dict, supplier: dict, today: date) -> list
                               f'Monitored build: {runtime_identity(lock)}. Available: {candidate}+{tag}.\n'
                               f'Source: https://github.com/astral-sh/python-build-standalone/releases/tag/{tag}\n'
                               'Urgency: review native-library and security changes, including same-version rebuilds.'))
+    for item in output:
+        if item['key'].startswith('release:series-'):
+            item['checklist'] = SERIES_CHECKLIST
+        elif item['key'].startswith('release:build-') and candidate == current:
+            item['checklist'] = REBUILD_CHECKLIST
+        else:
+            item['checklist'] = PATCH_CHECKLIST
     eol = date.fromisoformat(metadata[series]['end_of_life'])
     days = (eol - today).days
     if days <= 180:
@@ -523,6 +541,9 @@ def merge_findings(scoped: list[tuple[str, list[dict]]]) -> list[dict]:
             text = f'Scope: {scope}.\n' + item['text']
             if item['key'] in grouped:
                 grouped[item['key']]['text'] += '\n\n' + text
+                # A build can be a rebuild for main but a patch for stable.
+                if item.get('checklist') == PATCH_CHECKLIST:
+                    grouped[item['key']]['checklist'] = PATCH_CHECKLIST
                 if item.get('applicability') != 'not_applicable':
                     grouped[item['key']]['applicability'] = 'potential'
             else:

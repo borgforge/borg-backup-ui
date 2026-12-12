@@ -21,8 +21,7 @@ stable promotion.
 
 The Borg Backup UI maintainer owns Python/native-library updates, triage and
 compatibility testing. The daily monitor does not update hosts or authorize
-releases. Issue #548 stays open until the manual matrix, published test candidate,
-monitor activation and version-specific documentation are verified.
+releases. The original private runtime rollout was tracked in #548.
 
 ## Provenance and package layout
 
@@ -371,12 +370,25 @@ The CI logs explicitly name the source, Python version and absolute interpreter
 for host/private contract tests, private application tests and the full source
 suite. A host interpreter cannot silently substitute for the private test run.
 
-## Required manual compatibility matrix (pending)
+## Manual acceptance on Unraid 7.x
 
-Run the following on **Unraid 6.12.5** and the maintainer's supported **7.x**
-installation(s); record exact OS, CPU, Python/build, candidate version and results.
-No Unraid host is available in the development environment, so none is marked
-passed here. Future 7.x versions require new validation.
+Record exact OS, CPU, bundled Python/build, plugin version and results.
+Unraid 7.x is supported. Installation on 6.x from 6.12.5 remains possible
+but is untested and outside regular support. Document any deliberate deferral.
+
+- Every build requires supplier, native security, license, glibc and CPU review,
+  CI, a verified test candidate and explicit test and stable approval. On 7.x
+  verify service startup, the bundled interpreter, backup and file restore
+  including a content comparison.
+- Same-version rebuilds may omit notification and administrator recovery tests.
+  Patch updates require notification delivery. For a new series, also verify
+  administrator recovery and run the complete matrix below.
+- Monitor build issues compare native versions and source checksums against
+  each affected baseline. A patch relative to either baseline takes priority
+  over a rebuild. The checklist is written on creation. Existing reviewer
+  notes and checkboxes outside the managed block are preserved.
+
+### Full matrix for series upgrades and launcher changes
 
 - Fresh install without Python: offline boot, API/UI, admin recovery, notification,
   manual and scheduled backup, browse/restore and restore test.
@@ -391,7 +403,7 @@ passed here. Future 7.x versions require new validation.
 - Simulate corrupt runtime bundle and low RAM: actionable failure, no half-staged
   runtime used. Verify no global Python links, site-packages or PATH were changed.
 - Native plugin manager rejects 6.12.4 and 8.0 (including prerelease), accepts
-  6.12.5 and the tested 7.x versions. CA metadata alone is not installer proof.
+  the tested 7.x versions. Check the 6.12.5 lower bound in the manifest.
 
 ## Historical security review and testing authorization (2026-11-06)
 

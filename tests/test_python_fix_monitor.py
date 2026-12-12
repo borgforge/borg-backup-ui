@@ -331,6 +331,7 @@ def test_inventory_checks_actual_metadata_and_source_versions(tmp_path, monkeypa
 
 def test_run_completes_fix_evidence_before_any_issue_write(monkeypatch):
     lock, candidate, supplier, pep, response = release_inputs()
+    monkeypatch.setattr(fixes, 'candidate_inventory', lambda *args: candidate)
     monkeypatch.setattr(monitor, 'baselines', lambda _: [('planned', lock)])
     monkeypatch.setattr(monitor, 'read_json', lambda url: {'tag': supplier['tag_name']} if url == monitor.LATEST else pep)
     monkeypatch.setattr(monitor, 'security_findings', lambda *a, **k: [])
@@ -349,7 +350,8 @@ def test_run_completes_fix_evidence_before_any_issue_write(monkeypatch):
 
 
 def test_preview_never_posts_and_reports_new_fixes(monkeypatch):
-    lock, _, supplier, pep, _ = release_inputs()
+    lock, candidate, supplier, pep, _ = release_inputs()
+    monkeypatch.setattr(fixes, 'candidate_inventory', lambda *args: candidate)
     monkeypatch.setattr(monitor, 'baselines', lambda _: [('planned', lock)])
     monkeypatch.setattr(monitor, 'read_json', lambda url: {'tag': supplier['tag_name']} if url == monitor.LATEST else pep)
     monkeypatch.setattr(monitor, 'security_findings', lambda *a, **k: [])

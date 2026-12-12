@@ -255,7 +255,8 @@ def plan_updates(detected: list[dict], issues: list[dict], *, namespace: str = '
     """Plan idempotent writes, preserving maintainer text and deliberate deferral.
 
     namespace selects independent Apprise/Python managed blocks; checklist is
-    appended only on creation. Closed release issues, status::waiting and
+    appended only on creation. A finding can supply a more specific checklist.
+    Closed release issues, status::waiting and
     not-planned issues are left alone.
     Changed security facts may reopen a completed security issue while the
     bundled version is still affected. Invalid/duplicate markers fail closed.
@@ -294,7 +295,7 @@ def plan_updates(detected: list[dict], issues: list[dict], *, namespace: str = '
         issue = known.get(key)
         if issue is None:
             actions.append({'method': 'POST', 'endpoint': f'repos/{REPO}/issues',
-                            'payload': {'title': finding['title'], 'body': block + checklist,
+                            'payload': {'title': finding['title'], 'body': block + finding.get('checklist', checklist),
                                         'labels': finding['labels']}})
             continue
         if ('status::waiting' in {label['name'] for label in issue['labels']}
