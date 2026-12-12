@@ -1,6 +1,6 @@
 <Plugin>
   <Name>Borg Backup UI</Name>
-  <Overview>Guided BorgBackup web interface for Unraid backups, repositories, restore tests, reports, archive browsing, and notifications. Includes a private Python runtime; Python 3 for UNRAID is not required for builds containing #548.</Overview>
+  <Overview>Guided BorgBackup web interface for Unraid backups, repositories, restore tests, reports, archive browsing, and notifications. Includes a private Python runtime. Python 3 for UNRAID is not required. Supported on Unraid 7.x. Installation on 6.x from 6.12.5 is possible but untested and unsupported.</Overview>
   <PluginURL>https://raw.githubusercontent.com/borgforge/borg-backup-ui/main/borg-backup-ui.plg</PluginURL>
   <PluginAuthor>Thorsten Steinberg</PluginAuthor>
   <Support>https://forums.unraid.net/topic/198728-plugin-borg-backup-ui-web-ui-for-borg-backup-on-unraid/</Support>

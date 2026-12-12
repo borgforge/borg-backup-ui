@@ -35,12 +35,11 @@ runtime and notification dependencies; no additional Python provider is required
 
 ## Runtime Requirement
 
-- Unraid 6.12.5 through 7.x; Unraid 8 remains outside this plugin line.
-- Use the bundled, isolated Python runtime by default (#767). External Python
-  3.10-3.14 is an explicit operator opt-in, not an automatic fallback. No extra
-  Python download or pip installation at boot.
-- Stable 2026.11.26.1157 already includes private Python. The 3.14 update and
-  bundled-first selection require their own test acceptance and release approval.
+Borg Backup UI supports **Unraid 7.x**. Installation remains possible on
+Unraid 6.12.5 and later 6.x releases. Operation on 6.x is untested and
+outside regular support. Unraid 8 is unsupported.
+
+- Python and BorgBackup ship with the plugin.
 - See [private runtime ownership and validation](maintainer/python-runtime.md).
 
 ## Target Paths on Unraid
