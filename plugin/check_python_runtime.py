@@ -60,14 +60,18 @@ finally:
 
 
 def check_bundled_extensions(interpreter: Path) -> None:
-    """Verify the offline Linux runtime excludes Tcl/Tk and imports its own shared ncurses."""
+    """Verify the staged runtime's OpenSSL linkage, ncurses isolation and Tcl/Tk exclusion."""
     lib = interpreter.parent.parent / 'lib'
     for pattern in ('libtcl*', 'tcl*', 'tk[0-9]*', 'itcl[0-9]*', 'thread[0-9]*'):
         if any(lib.glob(pattern)):
             raise ValueError('Excluded Tcl/Tk library or supporting files in bundled runtime')
-    code = """import _curses, _curses_panel, importlib.util, readline
+    code = """import _curses, _curses_panel, hashlib, importlib.util, readline, ssl
 from pathlib import Path
 import sys
+# Separate shared extensions could load two copies of OpenSSL and crash on exit (#976).
+assert {'_ssl', '_hashlib'} <= set(sys.builtin_module_names)
+ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+assert hashlib.sha256(b'abc').hexdigest() == 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
 assert all(importlib.util.find_spec(name) is None for name in ('_dbm', '_tkinter'))
 library = Path(sys.executable).resolve().parent.parent / 'lib/libncursesw.so.6'
 paths = [line.split(maxsplit=5)[-1].strip() for line in Path('/proc/self/maps').read_text().splitlines()]
