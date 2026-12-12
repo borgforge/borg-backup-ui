@@ -157,6 +157,40 @@ for (const language of ['de', 'en']) {
   });
 }
 
+for (const language of ['de', 'en']) {
+  test(`${language}: repository subtotals use only comparable days and become totals on refresh`, async () => {
+    const {context: c, elements, t} = dashboard(language);
+    const trends = {innerHTML: ''};
+    elements.set('dashboard-trends', trends);
+    const counts = {success: 0, warning: 0, error: 0, skipped: 0, cancelled: 0, unknown: 0};
+    const daily = [13, 14, 14].map((count, i) => ({
+      ...counts, date: `2026-12-1${i}`, measured_repositories: count,
+      repository_bytes: Math.round([5, 6.6, 6.7][i] * 1024 ** 4),
+    }));
+    const overview = {days: 30, location: 'all', from: daily[0].date, to: daily.at(-1).date,
+      repository_count: 15, unassigned_jobs: 0, daily, counts, run_count: 0, success_rate: null};
+    c.fetch = async () => ({ok: true, json: async () => overview});
+    await c.refreshDashboardOverview();
+    const subtotal = t('management.storageSubtotal');
+    assert.ok(trends.innerHTML.includes(language === 'de' ? '6,7 TiB' : '6.7 TiB'));
+    assert.ok(trends.innerHTML.includes(subtotal + ' · ' + t('management.measuredRepositories', {count: 14, total: 15})));
+    assert.match(trends.innerHTML, /<path d="\s*M300\.0,[\d.]+ L592\.0,/);
+    assert.doesNotMatch(trends.innerHTML, /management-no-chart|NaN|Infinity/);
+
+    daily[2].measured_repositories = 15;
+    daily[2].repository_bytes = 8 * 1024 ** 4;
+    await c.refreshDashboardOverview();
+    assert.ok(!trends.innerHTML.includes(`<span>${subtotal} ·`));
+    assert.match(trends.innerHTML, /8 TiB/);
+    assert.match(trends.innerHTML, /<circle cx="592"/);
+
+    overview.unassigned_jobs = 1;
+    await c.refreshDashboardOverview();
+    assert.ok(trends.innerHTML.includes(`<span>${subtotal} ·`));
+    assert.ok(trends.innerHTML.includes(t('management.unassignedJobs', {count: 1})));
+  });
+}
+
 test('management history discards obsolete responses and clears statistics on failure', async () => {
   const {context: c, elements} = dashboard('en');
   elements.set('dashboard-trends', {innerHTML: ''});
@@ -169,7 +203,7 @@ test('management history discards obsolete responses and clears statistics on fa
   pending[1]({ok:true, json:async()=>payload(7)}); await second;
   pending[0]({ok:true, json:async()=>payload(30)}); await first;
   assert.equal(vm.runInContext('dashboardOverview.days', c),7);
-  assert.match(elements.get('dashboard-trends').innerHTML,/No complete measurement/);
+  assert.match(elements.get('dashboard-trends').innerHTML,/No storage measurements/);
   assert.doesNotMatch(elements.get('dashboard-trends').innerHTML,/NaN|Infinity/);
   const previous = elements.get('dashboard-trends').innerHTML;
   const background = c.refreshDashboardOverview();

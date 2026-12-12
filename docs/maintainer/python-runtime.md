@@ -8,6 +8,16 @@ the full and stripped archive hashes and the executed native versions.
 
 [Supplier release](https://github.com/astral-sh/python-build-standalone/releases/tag/20261208)
 
+The source pin advances to **3.14.11+20261211** (#976). The
+[supplier comparison](https://github.com/astral-sh/python-build-standalone/compare/20261208...20261211)
+shows three changes. On Linux, [upstream #1495](https://github.com/astral-sh/python-build-standalone/pull/1495)
+builds `_ssl` and `_hashlib` into the interpreter so they share one OpenSSL
+copy and avoid a possible crash at exit. The staged runtime check verifies
+both built-ins, creates a TLS context, checks SHA-256 and requires a clean
+process exit. All 12 native library versions and source checksums match the
+previous build. The pip update is excluded during packaging and the macOS
+install-name change does not apply to the Linux target.
+
 CPython fixes the 3.14.10 hashlib FIPS regression (CVE-2026-119170).
 The supplier now distributes many stdlib extensions as shared objects.
 The SQLite symbol probe uses the loaded extension, and the curses and
