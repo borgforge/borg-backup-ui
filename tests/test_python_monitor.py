@@ -43,6 +43,46 @@ def test_same_python_version_new_supplier_build_requires_review():
     assert [f['key'] for f in found] == ['release:build-3.13.1-20260102']
 
 
+def test_new_review_uses_strictest_applicable_unraid_checklist():
+    lock, pep, release = inputs()
+    release['tag_name'] = '20260102'
+    for asset in release['assets']:
+        asset['name'] = asset['name'].replace('20260101', '20260102')
+    pep['releases']['3.14'] = [{'stage': '3.14.0', 'state': 'actual', 'date': '2026-01-02'}]
+    today = date(2026, 1, 5)
+    rebuild = monitor.release_findings(lock, pep, release, today)
+    patch = monitor.release_findings({**lock, 'version': '3.13.0'}, pep, release, today)
+
+    def bodies(scopes):
+        findings = monitor.merge_findings(scopes)
+        actions, _ = monitor.monitor.plan_updates(findings, [], namespace='python', checklist=monitor.CHECKLIST)
+        return {action['payload']['title']: action['payload']['body'] for action in actions}
+
+    title = 'Review Python runtime build 3.13.1+20260102'
+    standalone = bodies([('stable', rebuild)])
+    assert 'Same-version rebuild' in standalone[title]
+    assert 'full compatibility matrix' in standalone['Review Python 3.14 compatibility for the private runtime']
+    for scopes in [[('source', rebuild), ('stable', patch)], [('stable', patch), ('source', rebuild)]]:
+        merged = bodies(scopes)
+        assert 'Patch update' in merged[title]
+        assert 'Patch update' in merged['Update bundled Python to 3.13.1']
+        for body in merged.values():
+            assert 'On Unraid 7.x' in body
+            assert '6.12.5' not in body and 'external' not in body
+
+
+def test_native_inventory_review_includes_changes_without_security_floors():
+    lock, pep, release = inputs()
+    lock['build'] = '20251231'
+    candidate = {'components': {'openssl-3.5': {'version': '3.5.2'}, 'xz': {'version': '5.8.5'}}}
+    review = monitor.fix_monitor.review_replacements(
+        [('stable', lock)], release, pep, monitor, lambda *args: candidate)
+    body = review['release:build-3.13.1-20260101']
+    assert 'openssl-3.5 3.5.1 -> 3.5.2' in body and 'xz absent -> 5.8.5' in body
+    assert 'xz 5.8.5 -> absent' in monitor.fix_monitor.native_changes(candidate, lock)
+    assert 'no version or source checksum changes' in monitor.fix_monitor.native_changes(lock, lock)
+
+
 @pytest.mark.parametrize('today, threshold', [('2029-06-01', 180), ('2029-09-01', 90), ('2029-11-01', 0)])
 def test_support_lifecycle_escalations(today, threshold):
     found = monitor.release_findings(*inputs(), date.fromisoformat(today))

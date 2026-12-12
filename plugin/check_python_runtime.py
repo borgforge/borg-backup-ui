@@ -179,12 +179,12 @@ def check(work: Path, tests: bool = False) -> None:
     assert Path(status['path']).is_relative_to(work / 'executable-ram/python')
     check_recursive_pickle(Path(status['path']))
     check_bundled_extensions(Path(status['path']))
-    # Explicit operator opt-in keeps the external provider contract available.
-    external_env = {**launch_env, 'PATH': os.environ['PATH'], 'BBUI_PYTHON_PROVIDER': 'external'}
-    external_status = json.loads(subprocess.check_output(
-        ['bash', str(runtime / 'launch.sh'), '--status'], env=external_env, text=True))
-    assert external_status['source'] == 'external'
-    assert Path(external_status['path']).resolve() == Path(sys.executable).resolve()
+    # Even an old startup script requesting external Python must use the bundle.
+    legacy_status = json.loads(subprocess.check_output(
+        ['bash', str(runtime / 'launch.sh'), '--status'],
+        env={**launch_env, 'BBUI_PYTHON_PROVIDER': 'external'}, text=True))
+    assert legacy_status == status
+    assert not external_marker.exists()
     import re
     ceiling = tuple(map(int, meta['glibc_minimum'].split('.')))
     install = private.parent.parent

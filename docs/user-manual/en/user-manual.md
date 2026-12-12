@@ -139,23 +139,24 @@ The application supports the `admin`, `operator`, and `viewer` roles:
 
 General Unraid steps are covered by the official [Community Apps](https://docs.unraid.net/unraid-os/manual/applications/) and [plugins](https://docs.unraid.net/unraid-os/using-unraid-to/customize-your-experience/plugins/) guides.
 
-Borg Backup UI is installed through **Unraid Community Apps**. It supports **Unraid 6.12.5 through 7.x**; Unraid 8 is not supported. The upcoming version includes a private Python runtime. Its first stable version number will be recorded here after successful Unraid testing and release approval. Until that release, **Python 3 for Unraid** remains necessary for older stable versions. BorgBackup itself is bundled with Borg Backup UI; no separate Borg or pip installation is required.
+Borg Backup UI supports **Unraid 7.x**. Installation remains possible on Unraid 6.12.5 and later 6.x releases. Operation on 6.x is untested and outside regular support. Unraid 8 is unsupported.
+
+The plugin includes BorgBackup and its own Python runtime. No separate installation of **Python 3 for Unraid**, Borg or pip is required.
 
 Under **Settings > About > Third-party**, the bundled Python version and active interpreter are shown separately. Expand each bundle to read its full original license notices. Backup and restore-test logs identify the actual Python version, source and interpreter path.
 
 During installation and service startup, the plugin reports whether the private Python runtime is extracted or reused and displays the selected interpreter. The executable private runtime resides in its own directory under `/usr/local/lib/borg-backup-ui`; Unraid's `/run` is unsuitable because it is mounted with `noexec`.
 
-The bundled Python 3.14 runtime is selected by default, even when another Python is installed. System Python, jobs, profiles and credentials remain unchanged. A running service keeps its interpreter until restart; after upgrading without active jobs, restart and check the source under **Settings > System Health & Migration**. First use needs space to extract the private runtime. A damaged or missing bundle produces a repair message instead of automatically switching to another Python. Remove Python 3 for Unraid only if other plugins do not need it. Future 7.x versions still require compatibility testing.
+Borg Backup UI uses only its bundled Python. First use needs space for extraction. If the bundle is missing or damaged, the plugin shows a repair message. Other plugins and custom scripts may still need a separate Python installation.
 
-For a deliberate external Python 3.10-3.14 test, an administrator can start the service with `BBUI_PYTHON_PROVIDER=external /etc/rc.d/rc.borg_backup_ui restart`. This selection applies to that service run and is not saved; the next ordinary UI restart or reboot selects the bundle again. An unsuitable external interpreter is rejected with an error. Its security updates remain the external provider's responsibility.
+Remove the obsolete `BBUI_PYTHON_PROVIDER=external` setting from custom startup commands. The plugin ignores it. Let active jobs finish, restart the service and verify the **bundled** source under **Settings > System Health & Migration**.
 
 1. Open **Apps** in Unraid.
-2. For older stable versions, install **Python 3 for Unraid** first; the upcoming version includes its own runtime.
-3. Search for **Borg Backup UI** and install the plugin.
-4. Open **Settings > Borg Backup UI**, start the service, and open the web interface.
-5. Create the first administrator account with a password of at least twelve characters.
-6. Select and confirm a concrete main directory for logs, status, and restore data.
-7. Start with non-critical test data, run the first backup manually, and verify a restore into a separate test target.
+2. Search for **Borg Backup UI** and install the plugin.
+3. Open **Settings > Borg Backup UI**, start the service, and open the web interface.
+4. Create the first administrator account with a password of at least twelve characters.
+5. Select and confirm a concrete main directory for logs, status, and restore data.
+6. Start with non-critical test data, run the first backup manually, and verify a restore into a separate test target.
 
 Only administrators see the setup wizard and setup actions on the dashboard. Viewers and operators can use the dashboard without access to setup.
 
@@ -1911,7 +1912,7 @@ key exports and perform a test restore. A support bundle is no substitute.
 1. Stop automatic backups, prune and schedules. Preserve damaged configuration
    and the repository; preferably work with an independent repository copy.
    Never use **Create New Repository** on the existing target.
-2. Prepare Unraid, pools, shares and Python requirements. Install a Borg Backup UI
+2. Prepare Unraid, pools and shares. Install a Borg Backup UI
    version compatible with the export; compare **About** with the documented
    baseline. Create an administrator account and an available main directory.
    Without the Unraid configuration, this is not automatic whole-server recovery.

@@ -275,22 +275,40 @@ def replacement_regressions(candidate: dict, floors: dict[str, str]) -> list[str
     return result
 
 
+def native_changes(current: dict, candidate: dict) -> str:
+    """Summarize version changes and source replacements in verified inventories."""
+    before = current['components']
+    after = candidate['components']
+    changes = []
+    for name in sorted((before.keys() | after.keys()) - {'cpython'}):
+        old = before.get(name, {})
+        new = after.get(name, {})
+        if old.get('version') != new.get('version'):
+            changes.append(f"{name} {old.get('version', 'absent')} -> {new.get('version', 'absent')}")
+        elif old.get('source_sha256') != new.get('source_sha256'):
+            changes.append(f"{name} {new['version']} (source checksum changed)")
+    return ', '.join(changes) if changes else 'no version or source checksum changes'
+
+
 def review_replacements(versions: list, supplier: dict, pep: dict, engine, inventory=candidate_inventory) -> dict:
-    """Attach a concrete regression check to new supplier-build issues for custom baselines."""
+    """Compare each affected baseline with the candidate and check security floors."""
     floors = required_floors(versions)
-    if not floors:
-        return {}
     reviews = {}
-    for _, lock in versions:
+    for scope, lock in versions:
         for item in engine.release_findings(lock, pep, supplier, engine.date.today()):
-            if not item['key'].startswith('release:build-') or item['key'] in reviews:
+            if not item['key'].startswith('release:build-'):
                 continue
             version = item['key'].split('-')[1]
             candidate = inventory(lock, supplier, version, engine.ROOT)
-            problems = replacement_regressions(candidate, floors)
-            reviews[item['key']] = ('Replacement blocked by native security floors: ' + '; '.join(problems) + '.'
-                                    if problems else 'Candidate meets the committed native security floors; compatibility and release review still required.')
-    return reviews
+            details = [f'Native libraries ({scope}): {native_changes(lock, candidate)}.']
+            if floors:
+                problems = replacement_regressions(candidate, floors)
+                if problems:
+                    details.append('Replacement blocked by native security floors: ' + '; '.join(problems) + '.')
+                else:
+                    details.append('Candidate meets the committed native security floors; compatibility and release review still required.')
+            reviews.setdefault(item['key'], []).extend(details)
+    return {key: '\n'.join(lines) for key, lines in reviews.items()}
 
 
 def discover(versions: list, supplier: dict, pep: dict, issues: list, request, engine, inventory=candidate_inventory,

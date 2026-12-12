@@ -134,22 +134,13 @@ jobs and restart the service to reconsider the runtime selection.
 The later maintainer request to fix BBUI-DEP-002 explicitly supersedes #756's
 original external-first decision. #767 makes the bundled runtime the default;
 PATH Python is not executed and a broken bundle does not silently select it.
-An operator can opt into a compatible external Python 3.10-3.14 for a particular
-service start with `BBUI_PYTHON_PROVIDER=external`. That provider's defects are
-not fixed by the private bundle. Python 3.15 remains rejected pending #705.
-An active service, including a pre-upgrade external selection, remains pinned
-until restart. An ordinary later restart or reboot returns to bundled mode.
-See [selection and isolation](python-runtime.md#selection-and-isolation) for
-exact opt-in scope, diagnostics and the changed manual acceptance matrix.
+The subsequent #978 change retires the external override. Upgrade after
+active jobs finish and restart the service. Python 3.15 remains pending #705.
+See [selection and isolation](python-runtime.md#selection-and-isolation).
 
 Candidate 2026.12.08.0823 contains the Python migration but predates #767; it
 must not be used as evidence that the bundled-first policy is fixed. A new
 candidate from the extended PR is required.
 
-Before stable approval, the maintainer still tests Unraid 6.12.5 and supported
-7.x: fresh install, upgrade, API/pages, backup/restore/restore tests, actual
-notification delivery, administrator recovery, offline reboot, missing/corrupt
-bundle handling and uninstall, with both external and private Python. These
-host checks cannot be replaced by local Linux tests or GitHub CI. Unraid 8
-remains outside the supported platform range. Preserve the existing Apprise
-acceptance work; a Python candidate includes the already merged Apprise update.
+For current acceptance criteria, use the [Unraid 7.x test matrix](python-runtime.md#manual-acceptance-on-unraid-7x).
+Unraid 6.x is outside regular testing and support (#977).

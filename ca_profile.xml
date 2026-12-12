@@ -4,8 +4,9 @@ Borg Backup UI provides an Unraid plugin for BorgBackup with a guided web
 interface for backup jobs, repositories, restore tests, archive browsing,
 reports, notifications, and system health checks.
 
-Runtime: builds containing #548 include private Python for Unraid 6.12.5 through
-7.x. Python 3 for UNRAID is no longer required for these builds. Unraid 8 is not supported.
+Supported on Unraid 7.x. Installation on 6.x from 6.12.5 is possible but
+untested and unsupported. Unraid 8 is unsupported. Packages include private Python.
+Borg Backup UI does not require Python 3 for UNRAID.
 
 The repository contains the Borg Backup UI plugin, release metadata,
 documentation, screenshots, and Community Apps submission metadata.

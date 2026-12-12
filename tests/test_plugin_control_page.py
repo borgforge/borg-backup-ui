@@ -16,7 +16,7 @@ def test_control_page_is_consistently_english():
         "Bind address",
         "all interfaces",
         "local only",
-        "Python 3.10 or newer",
+        "uses only its bundled Python runtime",
         "Admin Access Recovery",
         "Open Admin Recovery",
     ]

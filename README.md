@@ -45,10 +45,9 @@ metrics; Docker/VM behavior is explained through the job configuration.
 ## Install
 
 1. Open **Apps** in the Unraid web interface.
-2. Check the installed version: private Python is included in the upcoming release; older stable versions still need **Python 3 for Unraid**.
-3. Search for **Borg Backup UI** and open its Community Apps listing.
-4. Install the plugin.
-5. Open **Settings > Borg Backup UI**, start the service, and complete the
+2. Search for **Borg Backup UI** and open its Community Apps listing.
+3. Install the plugin.
+4. Open **Settings > Borg Backup UI**, start the service, and complete the
    initial setup.
 
 If the Apps tab is unavailable, follow the official
@@ -155,13 +154,14 @@ If the Apps tab is unavailable, follow the official
 
 ## Requirements
 
-- Unraid with a running array.
-- Unraid 6.12.5 through 7.x; Unraid 8 is not supported.
-- The upcoming version bundles private Python. Its first stable version is pending successful Unraid testing and release approval; older stable versions still require `Python 3 for Unraid`.
+- Unraid 7.x with a running array.
+- The plugin includes Python and BorgBackup.
 - Reachable storage targets for the selected backup locations.
 
-BorgBackup is bundled with the plugin package. No pip-based runtime dependency
-installation is required for normal operation.
+Unraid 6.12.5 and later 6.x releases still allow installation, but operation
+on 6.x is untested and unsupported. Unraid 8 is unsupported.
+
+No separate Python plugin or pip installation is required.
 
 ## First Run
 

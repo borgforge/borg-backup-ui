@@ -147,23 +147,24 @@ Die Anwendung kennt die Rollen `admin`, `operator` und `viewer`:
 
 Allgemeine Unraid-Schritte erläutern die offiziellen Anleitungen zu [Community Apps](https://docs.unraid.net/unraid-os/manual/applications/) und [Plugins](https://docs.unraid.net/unraid-os/using-unraid-to/customize-your-experience/plugins/).
 
-Borg Backup UI wird über **Unraid Community Apps** installiert. Unterstützt wird **Unraid 6.12.5 bis 7.x**; Unraid 8 wird nicht unterstützt. Die kommende Version liefert eine eigene Python-Laufzeit mit. Die erste stabile Versionsnummer wird hier nach erfolgreichen Unraid-Tests und Release-Freigabe eingetragen. Bis dahin benötigen ältere stabile Versionen weiterhin **Python 3 for Unraid**. BorgBackup selbst ist im Borg-Backup-UI-Paket enthalten; eine zusätzliche Borg- oder pip-Installation ist nicht erforderlich.
+Borg Backup UI unterstützt **Unraid 7.x**. Ab **Unraid 6.12.5** ist die Installation auch unter 6.x möglich. Der Betrieb unter 6.x ist ungetestet und vom regulären Support ausgenommen. Unraid 8 wird nicht unterstützt.
+
+Das Plugin enthält BorgBackup und eine eigene Python-Laufzeit. Eine zusätzliche Installation von **Python 3 for Unraid**, Borg oder pip ist nicht erforderlich.
 
 Unter **Einstellungen > About > Drittanbieter** stehen die mitgelieferte Python-Version und der aktive Interpreter getrennt. Die vollständigen Original-Lizenzhinweise sind beim jeweiligen Bundle aufklappbar. Backup- und Restore-Test-Logs enthalten die tatsächlich verwendete Python-Version, Quelle und den Interpreter-Pfad.
 
 Bei Installation und Dienststart meldet das Plugin, ob die private Python-Laufzeit entpackt oder wiederverwendet wird, und zeigt den ausgewählten Interpreter. Die ausführbare private Laufzeit liegt im eigenen Verzeichnis unter `/usr/local/lib/borg-backup-ui`; Unraids `/run` ist dafür wegen `noexec` ungeeignet.
 
-Die mitgelieferte Python-Laufzeit 3.14 wird standardmäßig verwendet, auch wenn ein anderes Python installiert ist. System-Python, Jobs, Profile und Zugangsdaten bleiben unverändert. Ein laufender Dienst behält seinen Interpreter bis zum Neustart; nach dem Update ohne aktive Jobs neu starten und die Quelle unter **Einstellungen > Systemzustand & Migration** prüfen. Das erste Starten benötigt Platz zum Entpacken der privaten Laufzeit. Ein beschädigtes oder fehlendes Paket führt zu einem Reparaturhinweis und nicht zu einem automatischen Wechsel auf fremdes Python. Entfernen Sie Python 3 for Unraid nur, wenn andere Plugins es nicht benötigen. Zukünftige 7.x-Versionen müssen weiterhin auf Kompatibilität getestet werden.
+Borg Backup UI verwendet ausschließlich die mitgelieferte Python-Laufzeit. Der erste Start benötigt Platz zum Entpacken. Fehlt das Paket oder ist es beschädigt, zeigt das Plugin einen Reparaturhinweis. Andere Plugins und eigene Skripte können weiterhin ein separates Python benötigen.
 
-Für einen bewussten Test mit externem Python 3.10-3.14 kann ein Administrator den Dienst mit `BBUI_PYTHON_PROVIDER=external /etc/rc.d/rc.borg_backup_ui restart` starten. Diese Auswahl gilt für diesen Dienstlauf und wird nicht gespeichert; beim nächsten normalen UI-Neustart oder Reboot wird wieder die mitgelieferte Laufzeit gewählt. Ein ungeeigneter externer Interpreter wird mit einer Fehlermeldung abgewiesen. Seine Sicherheitsupdates bleiben Aufgabe des externen Anbieters.
+Entfernen Sie beim Update die bisherige Option `BBUI_PYTHON_PROVIDER=external` aus eigenen Startbefehlen. Das Plugin ignoriert diese Option. Lassen Sie aktive Jobs fertiglaufen, starten Sie den Dienst neu und prüfen Sie unter **Einstellungen > Systemzustand & Migration** die Quelle **mitgeliefert**.
 
 1. Öffnen Sie in Unraid **Apps**.
-2. Installieren Sie bei älteren stabilen Versionen zuerst **Python 3 for Unraid**; die kommende Version enthält eine eigene Laufzeit.
-3. Suchen Sie nach **Borg Backup UI** und installieren Sie das Plugin.
-4. Öffnen Sie **Einstellungen > Borg Backup UI**, starten Sie den Dienst und rufen Sie die Weboberfläche auf.
-5. Legen Sie das erste Administratorkonto mit einem Passwort von mindestens zwölf Zeichen an.
-6. Wählen und bestätigen Sie ein konkretes Hauptverzeichnis für Logs, Status- und Restore-Daten.
-7. Beginnen Sie mit nicht kritischen Testdaten, führen Sie den ersten Lauf manuell aus und prüfen Sie eine Wiederherstellung in ein separates Testziel.
+2. Suchen Sie nach **Borg Backup UI** und installieren Sie das Plugin.
+3. Öffnen Sie **Einstellungen > Borg Backup UI**, starten Sie den Dienst und rufen Sie die Weboberfläche auf.
+4. Legen Sie das erste Administratorkonto mit einem Passwort von mindestens zwölf Zeichen an.
+5. Wählen und bestätigen Sie ein konkretes Hauptverzeichnis für Logs, Status- und Restore-Daten.
+6. Beginnen Sie mit nicht kritischen Testdaten, führen Sie den ersten Lauf manuell aus und prüfen Sie eine Wiederherstellung in ein separates Testziel.
 
 Nur Administratoren sehen den Einrichtungsassistenten und die Einrichtungsschritte auf dem Dashboard. Viewer und Operatoren können das Dashboard ohne Zugriff auf die Einrichtung nutzen.
 
@@ -1939,7 +1940,7 @@ meldet und ob ein Testrestore gelingt. Support-Pakete sind dafür kein Ersatz.
    Konfigurationen und das Repository unverändert auf; arbeiten Sie nach
    Möglichkeit mit einer unabhängigen Repository-Kopie. Niemals **Neues Repository
    erstellen** auf das vorhandene Ziel anwenden.
-2. Stellen Sie Unraid, Pools, Shares und Python-Voraussetzungen bereit. Installieren
+2. Stellen Sie Unraid, Pools und Shares bereit. Installieren
    Sie eine zum Export kompatible Borg-Backup-UI-Version; vergleichen Sie **About**
    mit dem dokumentierten Stand. Richten Sie ein Administratorkonto und ein
    verfügbares Hauptverzeichnis ein. Ohne vorhandene Unraid-Konfiguration ist

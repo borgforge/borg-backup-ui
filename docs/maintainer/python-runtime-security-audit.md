@@ -211,6 +211,9 @@ from both the extracted published candidate and a freshly verified local bundle.
 
 ## Outstanding acceptance
 
+These steps record the original audit. For current host coverage, see the
+[Unraid 7.x acceptance matrix](python-runtime.md#manual-acceptance-on-unraid-7x).
+
 - Continue tracking a verified patched runtime in #706-#715 and #718, and repeat
   the per-CVE assessment when it changes. This is not a prerequisite to the
   explicitly authorized test publication for the current reviewed scope.

@@ -70,29 +70,15 @@ def test_selection_and_private_ram_layout(launcher, external):
     assert Path(env['BBUI_RUNTIME_STATE']).stat().st_mode & 0o777 == 0o700
 
 
-def test_running_service_keeps_selection_and_restart_reconsiders(launcher):
-    run, commands, env, _, interpreter = launcher
+def test_running_service_keeps_original_bundle_until_restart(launcher):
+    run, _, env, runtime, _ = launcher
     selected = run('--select').stdout.strip()
-    Path(env['BBUI_SERVICE_PIDFILE']).write_text(str(os.getpid()))
-    interpreter(commands / 'python3')
-    env['BBUI_PYTHON_PROVIDER'] = 'external'
+    pidfile = Path(env['BBUI_SERVICE_PIDFILE'])
+    pidfile.write_text(str(os.getpid()))
+    (runtime / 'python-runtime.tar.xz').write_bytes(b'changed during upgrade')
     assert json.loads(run().stdout)['path'] == selected
-    Path(env['BBUI_SERVICE_PIDFILE']).unlink()
-    assert json.loads(run().stdout)['source'] == 'external'
-    (commands / 'python3').unlink()
-    env.pop('BBUI_PYTHON_PROVIDER')
-    assert json.loads(run().stdout)['source'] == 'bundled'
-
-
-def test_removed_active_external_does_not_silently_switch(launcher):
-    run, commands, env, _, interpreter = launcher
-    env['BBUI_PYTHON_PROVIDER'] = 'external'
-    interpreter(commands / 'python3')
-    assert run('--select').returncode == 0
-    Path(env['BBUI_SERVICE_PIDFILE']).write_text(str(os.getpid()))
-    (commands / 'python3').unlink()
-    result = run()
-    assert result.returncode != 0 and 'Restart' in result.stderr
+    pidfile.unlink()
+    assert run().returncode != 0
 
 
 def test_corrupt_bundle_fails_before_extracting(launcher):
@@ -102,9 +88,11 @@ def test_corrupt_bundle_fails_before_extracting(launcher):
     assert not Path(env['BBUI_RUNTIME_ROOT']).exists()
 
 
+@pytest.mark.parametrize('override', ['bundled', 'external'])
 @pytest.mark.parametrize('damage', [None, 'bundle', 'metadata'])
-def test_default_never_executes_external_python_even_when_bundle_is_broken(launcher, damage):
+def test_host_python_is_never_executed(launcher, damage, override):
     run, commands, env, runtime, _ = launcher
+    env['BBUI_PYTHON_PROVIDER'] = override
     marker = Path(env['BBUI_RUNTIME_STATE']).parent / 'foreign-python-executed'
     external = commands / 'python3'
     external.write_text('#!/bin/bash\n: > "' + str(marker) + '"\nexit 0\n')
@@ -118,49 +106,35 @@ def test_default_never_executes_external_python_even_when_bundle_is_broken(launc
     assert not marker.exists()
 
 
-def test_external_requires_opt_in_and_does_not_require_a_private_bundle(launcher):
-    run, commands, env, runtime, interpreter = launcher
+def test_retired_override_selects_bundle_even_with_usable_host_python(launcher):
+    run, commands, env, _, interpreter = launcher
     interpreter(commands / 'python3', '3.14.10')
     env['BBUI_PYTHON_PROVIDER'] = 'external'
-    (runtime / 'python-runtime.tar.xz').unlink()
-    result = run()
-    assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout)['source'] == 'external'
-    assert not Path(env['BBUI_RUNTIME_ROOT']).exists()
+    selected = run('--select')
+    assert 'Ignoring obsolete' in selected.stderr
+    assert Path(selected.stdout.strip()).is_relative_to(env['BBUI_RUNTIME_ROOT'])
+    assert json.loads(run().stdout)['source'] == 'bundled'
 
 
-@pytest.mark.parametrize('provider', ['', 'automatic', 'EXTERNAL', 'external'])
-def test_invalid_preference_or_missing_requested_external_fails_without_fallback(launcher, provider):
-    run, _, env, _, _ = launcher
-    env['BBUI_PYTHON_PROVIDER'] = provider
-    result = run()
-    assert result.returncode == 1
-    assert json.loads(result.stdout)['ok'] is False
-    assert 'Python provider' in result.stderr or 'external Python is missing' in result.stderr
-    assert not Path(env['BBUI_RUNTIME_ROOT']).exists()
-
-
-def test_incompatible_explicit_external_has_actionable_error(launcher):
+@pytest.mark.parametrize('source', ['external', 'bundled'])
+@pytest.mark.parametrize('mode', ['--select', '--status', '--exec'])
+def test_running_host_selection_requires_restart_without_executing_it(launcher, source, mode):
     run, commands, env, _, _ = launcher
-    external = commands / 'python3'
-    external.write_text('#!/bin/bash\nexit 1\n')
-    external.chmod(0o755)
-    env['BBUI_PYTHON_PROVIDER'] = 'external'
-    result = run()
+    state = Path(env['BBUI_RUNTIME_STATE'])
+    state.mkdir()
+    host = commands / 'python3'
+    marker = state / 'unexpected-execution'
+    host.write_text(f'#!/bin/bash\ntouch "{marker}"\n')
+    host.chmod(0o755)
+    (state / 'selected-python').write_text(f'{host}\n{source}\n')
+    pidfile = Path(env['BBUI_SERVICE_PIDFILE'])
+    pidfile.write_text(str(os.getpid()))
+    result = run(mode)
     assert result.returncode == 1
-    assert 'Requested external Python is incompatible' in json.loads(result.stdout)['reason']
-    assert not Path(env['BBUI_RUNTIME_ROOT']).exists()
-
-
-def test_pre_upgrade_external_selection_survives_until_restart_then_uses_bundle(launcher):
-    run, commands, env, _, interpreter = launcher
-    interpreter(commands / 'python3')
-    env['BBUI_PYTHON_PROVIDER'] = 'external'
-    selected = run('--select').stdout.strip()
-    Path(env['BBUI_SERVICE_PIDFILE']).write_text(str(os.getpid()))
-    env.pop('BBUI_PYTHON_PROVIDER')
-    assert json.loads(run().stdout)['path'] == selected
-    Path(env['BBUI_SERVICE_PIDFILE']).unlink()
+    assert 'restart Borg Backup UI' in result.stderr
+    assert not marker.exists()
+    pidfile.unlink()
+    assert run('--select').returncode == 0
     assert json.loads(run().stdout)['source'] == 'bundled'
 
 
@@ -271,22 +245,6 @@ def test_real_http_setup_page_api_and_runtime_diagnostics(tmp_path, monkeypatch)
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
-
-
-def test_active_external_pins_resolved_binary_not_moving_python3_link(launcher):
-    run, commands, env, _, interpreter = launcher
-    env['BBUI_PYTHON_PROVIDER'] = 'external'
-    interpreter(commands / 'python3.12')
-    interpreter(commands / 'python3.13')
-    link = commands / 'python3'
-    link.symlink_to('python3.12')
-    assert run('--select').stdout.strip() == str(commands / 'python3.12')
-    Path(env['BBUI_SERVICE_PIDFILE']).write_text(str(os.getpid()))
-    link.unlink()
-    link.symlink_to('python3.13')
-    assert json.loads(run().stdout)['path'] == str(commands / 'python3.12')
-    Path(env['BBUI_SERVICE_PIDFILE']).unlink()
-    assert json.loads(run().stdout)['path'] == str(commands / 'python3.13')
 
 
 @pytest.mark.parametrize('size, allowed', [(100 * 1024 * 1024, True), (100 * 1024 * 1024 + 1, False)])

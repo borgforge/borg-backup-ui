@@ -183,8 +183,8 @@ and approval for that generation.
 
 Shared regression tests cover API/UI behavior and synthetic Borg operations.
 Legacy checks cover PLG/payload/channel metadata and installer functions locally;
-real install/update/reboot/removal on 6.12.5 and supported 7.x remains a manual
-gate. No Unraid 8 test is represented as passing or silently skipped: requesting
+real install/update/reboot/removal on supported 7.x remains a manual gate.
+The 6.12.5 installation floor permits untested 6.x installations (#977). No Unraid 8 test is represented as passing or silently skipped: requesting
 the target is a visible failure.
 
 The main risks are accidental shared host state, permission differences,

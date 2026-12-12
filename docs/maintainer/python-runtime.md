@@ -2,10 +2,10 @@
 
 ## Release status and ownership
 
-Stable **2026.12.09.2238** ships bundled Python **3.14.10+20261201**.
-For #798 and #799 the test candidate uses **3.14.11+20261208** with
-SQLite 3.55.0, libffi 3.8.3, xz 5.8.5 and OpenSSL 3.5.10. The lock records
+Stable **2026.12.11.2025** ships bundled Python **3.14.11+20261208** (#798, #799)
+with SQLite 3.55.0, libffi 3.8.3, xz 5.8.5 and OpenSSL 3.5.10. The lock records
 the full and stripped archive hashes and the executed native versions.
+
 [Supplier release](https://github.com/astral-sh/python-build-standalone/releases/tag/20261208)
 
 CPython fixes the 3.14.10 hashlib FIPS regression (CVE-2026-119170).
@@ -21,8 +21,7 @@ stable promotion.
 
 The Borg Backup UI maintainer owns Python/native-library updates, triage and
 compatibility testing. The daily monitor does not update hosts or authorize
-releases. Issue #548 stays open until the manual matrix, published test candidate,
-monitor activation and version-specific documentation are verified.
+releases. The original private runtime rollout was tracked in #548.
 
 ## Provenance and package layout
 
@@ -35,11 +34,8 @@ fictitious shipped-runtime baseline. The initial supplier is
 [Astral python-build-standalone](https://docs.astral.sh/python-build-standalone/),
 CPython 3.14, ordinary GIL, x86_64-unknown-linux-gnu (not v2/v3).
 The accepted series are deliberately bounded; Python 3.15 remains deferred in
-#705. External Python 3.10 through 3.14 must pass the same import/operation probe.
-The bundled runtime is preferred by default (#767). External providers require
-explicit opt-in and are not upgraded by the private bundle; the #733 fix is
-only verified for the bundled runtime.
-Compatibility with an old external version is not an upstream support guarantee.
+#705. The Unraid service and independent helpers use the bundled runtime only
+(#978). The development environment still exercises host Python in CI.
 
 For unmodified upstream builds, the full provenance archive, supplier-stripped
 install archive, downloads inventory, supplier license and `PYTHON.json`
@@ -192,37 +188,16 @@ no runtime downloads on Unraid.
 
 ## Selection and isolation
 
-The Bash launcher works without Python and serializes staging with flock.
-It selects the checksum-verified bundled runtime by default, even when a
-compatible `python3` is present on PATH (#767 / BBUI-DEP-002). It never executes
-an external candidate in default mode; a missing, corrupt or unexecutable
-bundle produces a repair error rather than silently selecting a host provider.
-First use requires extraction space/RAM in the private executable tree.
+The Bash launcher serializes staging with flock and verifies the bundled
+archive before extraction. It ignores the retired `BBUI_PYTHON_PROVIDER`
+override and reports obsolete choices on stderr. A missing, corrupt or
+unusable bundle results in a repair message. No host Python is selected.
 
-An operator can explicitly set `BBUI_PYTHON_PROVIDER=external` for one invocation
-or service start. `bundled` is the default when the variable is absent; any
-other value, including an empty value, is rejected for a stopped service.
-External mode resolves the absolute PATH `python3` target and requires the same
-time-bounded, isolated `-E -s -S` compatibility probe. A missing/incompatible
-requested external interpreter fails with guidance to remove the override.
-For example, after stopping active jobs, an administrator can opt in for a
-service restart:
-
-```bash
-BBUI_PYTHON_PROVIDER=external /etc/rc.d/rc.borg_backup_ui restart
-```
-
-This is an advanced, per-start environment override, not a persisted UI setting.
-A later ordinary UI restart or reboot selects the bundle again. No configuration
-file or system Python is rewritten. External providers remain the operator's
-responsibility, including their Python/native security updates and #733.
-
-A running service pins helpers to its selected path and source; environment
-changes or installed providers do not switch it. This also preserves a service
-already running externally across the code upgrade. On the next ordinary stop
-and start, the bundled default applies. Removal of an active external binary
-produces an error for helpers rather than silently switching them; restart
-without the override selects the private runtime.
+Existing workers keep their interpreter across upgrades. Independent helpers
+use the running service's saved bundle path, which can refer to an earlier
+bundle. If an older service still uses external Python, helpers report that
+a restart is required. Finish active jobs and restart the service to select
+the shipped bundle. No configuration or account migration is required.
 
 Backup/scheduler, restore, resource workers, recovery and notifications use the
 parent's absolute interpreter with host startup customizations and sites disabled.
@@ -395,25 +370,32 @@ The CI logs explicitly name the source, Python version and absolute interpreter
 for host/private contract tests, private application tests and the full source
 suite. A host interpreter cannot silently substitute for the private test run.
 
-## Required manual compatibility matrix (pending)
+## Manual acceptance on Unraid 7.x
 
-Run the following on **Unraid 6.12.5** and the maintainer's supported **7.x**
-installation(s); record exact OS, CPU, Python/build, candidate version and results.
-No Unraid host is available in the development environment, so none is marked
-passed here. Future 7.x versions require new validation.
+Record exact OS, CPU, bundled Python/build, plugin version and results.
+Unraid 7.x is supported. Installation on 6.x from 6.12.5 remains possible
+but is untested and outside regular support. Document any deliberate deferral.
+
+- Every build requires supplier, native security, license, glibc and CPU review,
+  CI, a verified test candidate and explicit test and stable approval. On 7.x
+  verify service startup, the bundled interpreter, backup and file restore
+  including a content comparison.
+- Same-version rebuilds may omit notification and administrator recovery tests.
+  Patch updates require notification delivery. For a new series, also verify
+  administrator recovery and run the complete matrix below.
+- Monitor build issues compare native versions and source checksums against
+  each affected baseline. A patch relative to either baseline takes priority
+  over a rebuild. The checklist is written on creation. Existing reviewer
+  notes and checkboxes outside the managed block are preserved.
+
+### Full matrix for series upgrades and launcher changes
 
 - Fresh install without Python: offline boot, API/UI, admin recovery, notification,
   manual and scheduled backup, browse/restore and restore test.
-- Suitable external Python on PATH: verify bundled selection without executing
-  the external candidate. Repeat with explicit external opt-in and verify
-  external diagnostics. Without opt-in, missing/old/unusable external Python
-  must not change bundled selection.
-- Missing/corrupt bundle with external Python available: default selection must
-  fail without external fallback. Invalid preferences and unusable explicitly
-  requested external Python must also fail with actionable diagnostics.
-- Install a compatible provider or change preference while running: no switch.
-  Restart without the override and reboot: bundled selection. An active
-  pre-upgrade external selection remains pinned until restart.
+- With a host Python on PATH and the retired external override set, verify
+  the bundled interpreter and diagnostics. Missing or corrupt bundles must
+  report a repair error. A running legacy external selection requires restart.
+
 - Missing/removed active interpreter: visible error; controlled restart recovers.
 - Upgrade: configs, jobs, reports, secrets and repositories preserved; active
   workers not switched to another tree. Other plugins' Python remains intact.
@@ -421,7 +403,7 @@ passed here. Future 7.x versions require new validation.
 - Simulate corrupt runtime bundle and low RAM: actionable failure, no half-staged
   runtime used. Verify no global Python links, site-packages or PATH were changed.
 - Native plugin manager rejects 6.12.4 and 8.0 (including prerelease), accepts
-  6.12.5 and the tested 7.x versions. CA metadata alone is not installer proof.
+  the tested 7.x versions. Check the 6.12.5 lower bound in the manifest.
 
 ## Historical security review and testing authorization (2026-11-06)
 
