@@ -55,7 +55,7 @@ Drei Karten zeigen **Letzte Backup-Läufe**, **Restore-Abdeckung** und **Aktive 
 
 **Entwicklung** wertet gespeicherte Backup-Läufe über 7, 30 oder 90 Kalendertage einschließlich heute in der Server-Zeitzone aus. Die Erfolgsquote ist erfolgreiche Läufe / (erfolgreiche Läufe + Warnungen + Fehler). Übersprungene, abgebrochene und unbekannte Läufe zählen separat. Das ist eine historische Quote und nicht der Anteil der aktuell erfolgreichen Jobs.
 
-**Repository-Speicher** verwendet tatsächliche Größen aus gespeicherten Berichten, je gemeinsam genutztem Repository einmal. Der letzte Messwert wird bis zur nächsten Messung fortgeführt. Fehlende Größen werden nicht durch deduplizierte Archivgrößen ersetzt; unvollständige Messreihen bleiben als Lücken sichtbar. Die Zuordnung folgt der aktuellen Job-Konfiguration, da ältere Berichte keine Repository-ID enthalten. Nach einer Änderung der Repository-Zuordnung sind ältere Werte deshalb nur eingeschränkt vergleichbar. Der letzte Messzeitpunkt steht an der Grafik. Gelöschte Jobs sind nicht Teil dieser Übersicht.
+**Repository-Speicher** verwendet tatsächliche Größen aus gespeicherten Berichten, je gemeinsam genutztem Repository einmal. Der letzte Messwert wird bis zur nächsten Messung fortgeführt. Fehlen Messwerte oder Repository-Zuordnungen, zeigt das Dashboard die **Teilsumme** mit der Anzahl der gemessenen Repositories. Die Kurve beginnt an dem Tag, für den erstmals alle aktuell gemessenen Repositories einen Wert haben. So erscheint die erste Messung eines zusätzlichen Repositorys nicht als Speicherzuwachs. Deduplizierte Archivgrößen dienen nicht als Ersatz für fehlende Werte. Die Zuordnung folgt der aktuellen Job-Konfiguration, da ältere Berichte keine Repository-ID enthalten. Nach einer Änderung der Repository-Zuordnung sind ältere Werte deshalb nur eingeschränkt vergleichbar. Der letzte Messzeitpunkt steht an der Grafik. Gelöschte Jobs sind nicht Teil dieser Übersicht.
 
 Die **Standorte**-Tabelle fasst Jobanzahl, letzte Erfolge, Jobs mit Hinweisen und Restore-Abdeckung zusammen. **Jobs öffnen** in der jeweiligen Standortzeile zeigt nur die Jobs dieses Standorts, zum Beispiel USB. Einzelne Jobdetails und Aktionen befinden sich auf der Jobs-Seite.
 
@@ -114,6 +114,12 @@ Wählen Sie **Vorhandenes Repository importieren** und anschließend ein Verzeic
 Ein Job verbindet Quellen mit genau einem vorhandenen Repository. Verschlüsselung gehört zum Repository; Kompression und Aufbewahrung gehören zum Job.
 
 **Nächster Lauf** zeigt den geplanten Termin. Zeitpunkt und Dauer des letzten Laufs bleiben getrennte Angaben.
+
+**Backup vorziehen**
+
+Wenn Sie einen Einzeljob um 09:00 Uhr manuell starten und sein nächster Lauf für heute um 10:00 Uhr geplant ist, können Sie **Geplanten Lauf heute um 10:00 Uhr überspringen** auswählen. Maßgeblich ist die Uhrzeit des Unraid-Servers. Ohne Häkchen bleibt der Termin aktiv.
+
+Nur ein erfolgreicher Lauf erfüllt den ausgewählten Termin. Er löst dann auch bei ausgeschaltetem Server keine Überfälligkeitsmeldung aus. Bei Warnung, Fehler, Abbruch oder übersprungenem Backup bleibt der Termin bestehen. Spätere Termine, Jobgruppen und Restore-Tests bleiben unverändert. Die Option erscheint bei täglichen, wöchentlichen und monatlichen Plänen sowie bei benutzerdefinierten Plänen, deren nächste Ausführung die Erinnerungsfunktion berechnen kann.
 
 **Überfällig** steht bei betroffenen Jobs direkt unter **Betriebszustand**, auch bei eingeklappter Karte und unabhängig vom letzten Laufergebnis. Die Standortleiste scrollt mit der Seite und überlagert keine Jobkarten.
 

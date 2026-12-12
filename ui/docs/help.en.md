@@ -55,7 +55,7 @@ Three cards show **Latest backup runs**, **Restore coverage** and **Active runs*
 
 **Trends** evaluates saved backup runs over 7, 30 or 90 calendar days including today in the server timezone. Success rate is successful runs / (successful runs + warnings + failures). Skipped, cancelled and unknown runs are counted separately. This historical rate differs from the share of jobs whose current outcome is successful.
 
-**Repository storage** uses actual sizes from saved reports, counting each shared repository once. The last sample is carried forward until the next measurement. Missing sizes are never replaced by deduplicated archive sizes; incomplete series remain gaps. Assignment follows the current job configuration because older reports contain no repository ID. After changing a repository assignment, older values therefore have limited comparability. The chart shows the latest sample time. Deleted jobs are excluded from this overview.
+**Repository storage** uses actual sizes from saved reports, counting each shared repository once. The last sample is carried forward until the next measurement. When measurements or assignments are missing, the dashboard shows a **subtotal** with the number of measured repositories. The chart begins on the first day with values for all currently measured repositories. This prevents a new repository’s first measurement from appearing as storage growth. Deduplicated archive sizes never replace missing values. Assignment follows the current job configuration because older reports contain no repository ID. After changing a repository assignment, older values therefore have limited comparability. The chart shows the latest sample time. Deleted jobs are excluded from this overview.
 
 The **Locations** table summarizes job counts, latest successes, jobs needing attention and restore coverage. **Open jobs** in a location row shows only the jobs at that location, for example USB. Individual job details and actions belong on the Jobs page.
 
@@ -114,6 +114,12 @@ Select **Import Existing Repository** and then choose a directory within the sto
 A job connects sources to exactly one existing repository. Encryption belongs to the repository; compression and retention belong to the job.
 
 **Next run** shows the scheduled time. The last run time and duration remain separate values.
+
+**Run a backup early**
+
+If you start an individual job manually at 09:00 and its next run is scheduled for 10:00 today, you can select **Skip today's scheduled run at 10:00**. The dialog uses the Unraid server's local time. Leave the box unchecked to keep both runs.
+
+Only a successful backup covers the selected time. You will then receive no overdue reminder for that occurrence even if the server is off at 10:00. Warnings, errors, cancellations and skipped backups leave the scheduled run active. Later dates, job groups and restore tests are unaffected. This option is available for daily, weekly and monthly schedules and for custom schedules supported by the reminder calculation.
 
 Affected jobs show **Overdue** directly under **Operating status**, even when collapsed and independently of the last run outcome. The location bar scrolls with the page without overlapping job cards.
 

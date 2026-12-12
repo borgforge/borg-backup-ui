@@ -192,7 +192,7 @@ Die Info-Symbole an den Diagrammtiteln öffnen Erläuterungen zur Berechnung und
 
 **Entwicklung** wertet gespeicherte Backup-Läufe über 7, 30 oder 90 Kalendertage einschließlich heute in der Server-Zeitzone aus. Die Erfolgsquote ist erfolgreiche Läufe / (erfolgreiche Läufe + Warnungen + Fehler). Übersprungene, abgebrochene und unbekannte Läufe zählen separat. Das ist eine historische Quote und nicht der Anteil der aktuell erfolgreichen Jobs.
 
-**Repository-Speicher** verwendet tatsächliche Größen aus gespeicherten Berichten, je gemeinsam genutztem Repository einmal. Der letzte Messwert wird bis zur nächsten Messung fortgeführt. Fehlende Größen werden nicht durch deduplizierte Archivgrößen ersetzt; unvollständige Messreihen bleiben als Lücken sichtbar. Die Zuordnung folgt der aktuellen Job-Konfiguration, da ältere Berichte keine Repository-ID enthalten. Nach einer Änderung der Repository-Zuordnung sind ältere Werte deshalb nur eingeschränkt vergleichbar. Der letzte Messzeitpunkt steht an der Grafik. Gelöschte Jobs sind nicht Teil dieser Übersicht.
+**Repository-Speicher** verwendet tatsächliche Größen aus gespeicherten Berichten, je gemeinsam genutztem Repository einmal. Der letzte Messwert wird bis zur nächsten Messung fortgeführt. Fehlen Messwerte oder Repository-Zuordnungen, zeigt das Dashboard die **Teilsumme** mit der Anzahl der gemessenen Repositories. Die Kurve beginnt an dem Tag, für den erstmals alle aktuell gemessenen Repositories einen Wert haben. So erscheint die erste Messung eines zusätzlichen Repositorys nicht als Speicherzuwachs. Deduplizierte Archivgrößen dienen nicht als Ersatz für fehlende Werte. Die Zuordnung folgt der aktuellen Job-Konfiguration, da ältere Berichte keine Repository-ID enthalten. Nach einer Änderung der Repository-Zuordnung sind ältere Werte deshalb nur eingeschränkt vergleichbar. Der letzte Messzeitpunkt steht an der Grafik. Gelöschte Jobs sind nicht Teil dieser Übersicht.
 
 Bei automatischer Aktualisierung bleiben die Diagramme während des Nachladens sichtbar. Entwicklung und Standorttabelle aktualisieren sich direkt, ohne ihre Elemente neu aufzubauen. Standorte ohne zugeordnete Jobs werden im Dashboard-Filter und in der Tabelle ausgeblendet. Entfällt der ausgewählte Standort, wechselt die Ansicht zu allen Standorten.
 
@@ -260,6 +260,12 @@ Jobs definieren, welche Daten wohin gesichert werden. Ein Job enthält:
 - **Abbrechen:** Fordert einen kontrollierten Abbruch des laufenden Jobs an.
 
 **Nächster Lauf** zeigt den geplanten Termin. Zeitpunkt und Dauer des letzten Laufs bleiben getrennte Angaben.
+
+**Backup vorziehen**
+
+Wenn Sie einen Einzeljob um 09:00 Uhr manuell starten und sein nächster Lauf für heute um 10:00 Uhr geplant ist, können Sie **Geplanten Lauf heute um 10:00 Uhr überspringen** auswählen. Maßgeblich ist die Uhrzeit des Unraid-Servers. Ohne Häkchen bleibt der Termin aktiv.
+
+Nur ein erfolgreicher Lauf erfüllt den ausgewählten Termin. Er löst dann auch bei ausgeschaltetem Server keine Überfälligkeitsmeldung aus. Bei Warnung, Fehler, Abbruch oder übersprungenem Backup bleibt der Termin bestehen. Spätere Termine, Jobgruppen und Restore-Tests bleiben unverändert. Die Option erscheint bei täglichen, wöchentlichen und monatlichen Plänen sowie bei benutzerdefinierten Plänen, deren nächste Ausführung die Erinnerungsfunktion berechnen kann.
 
 Die Jobs stehen in einzelnen kompakten Karten mit Abstand. Die Reiter **Einzeljobs/Jobgruppen** sind direkt an den Arbeitsbereich angesetzt. Die Jobanzahl steht bei **Alle Standorte** und bei jedem einzelnen Standort in derselben dezent umrahmten Zählmarke. Darunter liegt die beschriftete Standortleiste in einem gemeinsamen Rahmen, ohne Dropdown oder Pillen; die eigene Terminspalte zeigt Zeitpläne, letzten Restore-Test und Gültigkeit des Nachweises. Der Pfeil am Job öffnet einen gemeinsamen Detailbereich mit **Ablauf** und **Daten & Einstellungen**. Letzterer fasst Speicherdaten, Richtlinie, Archivpräfix, Beschreibung, Borg-/Repository-Checks und Restore-Nachweise zusammen. Beide Ansichten reservieren die Höhe des größeren Inhalts; beim Wechsel springt die Liste nicht. Geöffnete Details und die ausgewählte Ansicht bleiben bei Aktualisierungen erhalten.
 

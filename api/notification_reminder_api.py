@@ -314,6 +314,15 @@ def _send_backup_overdue_reminders(effective: dict, mail_config) -> dict[str, An
     return {"checked": checked, "sent": sent, "skipped": skipped, "rows": rows}
 
 
+def next_backup_run(sched: dict, now: datetime) -> datetime | None:
+    """Return the next local backup slot, advancing past a single covered occurrence."""
+    cron = str(sched.get("cron") or "").strip()
+    upcoming = _next_expected_run(cron, now)
+    if upcoming and sched.get("covered_run") == upcoming.isoformat():
+        return _next_expected_run(cron, upcoming)
+    return upcoming
+
+
 def _backup_overdue_item(
     job_key: str,
     sched: dict,
@@ -335,7 +344,7 @@ def _backup_overdue_item(
 
     cron = str(sched.get("cron") or "").strip()
     latest_expected_run = _latest_expected_run(cron, now)
-    next_scheduled_run = _next_expected_run(cron, now)
+    next_scheduled_run = next_backup_run(sched, now)
     display_name = str(job.get("display_name") or job.get("name") or job_key)
     if sched.get("pending_apply"):
         return {
@@ -345,7 +354,7 @@ def _backup_overdue_item(
         }
     effective_since = _parse_status_time(str(sched.get("effective_since") or ""))
     if effective_since is not None and latest_expected_run is not None and latest_expected_run < effective_since:
-        latest_expected_run = _next_expected_run(cron, effective_since)
+        latest_expected_run = next_backup_run(sched, effective_since)
     if latest_expected_run is None:
         return {
             "type": "backup_overdue",
@@ -385,8 +394,9 @@ def _backup_overdue_item(
             "allowed": False,
         }
     expected_run = latest_expected_run
-    if job.get("group_running") or (success_ts is not None and success_ts >= latest_expected_run):
-        expected_run = _next_expected_run(cron, now) or latest_expected_run
+    if (job.get("group_running") or sched.get("covered_run") == latest_expected_run.isoformat()
+            or (success_ts is not None and success_ts >= latest_expected_run)):
+        expected_run = next_scheduled_run or latest_expected_run
     overdue_after = expected_run + timedelta(hours=backup_tolerance_hours)
     overdue = now > overdue_after and (success_ts is None or success_ts < expected_run)
     expected_marker = expected_run.strftime("%Y-%m-%d %H:%M:%S")

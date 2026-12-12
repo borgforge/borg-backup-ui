@@ -572,7 +572,7 @@ function dashboardNextRun(jobKey, enabled) {
   const sched = schedules[jobKey];
   if (!sched) return dashboardT('dashboard.notScheduled');
   if (!sched.enabled) return dashboardT('dashboard.scheduleDisabled');
-  const next = typeof calcNextRun === 'function' ? calcNextRun(sched.cron) : null;
+  const next = sched.next_run_at ? new Date(sched.next_run_at) : (typeof calcNextRun === 'function' ? calcNextRun(sched.cron) : null);
   return next
     ? dashboardFormatNextRunDate(next)
     : (sched.cron || dashboardT('dashboard.unknown'));
@@ -987,14 +987,24 @@ function renderDashboardTrends() {
   const labels = {success:'dashboard.successful',warning:'dashboard.warnings',error:'dashboard.errors',skipped:'dashboard.skipped',cancelled:'jobs.statusCancelled',unknown:'dashboard.unknown'};
   const maxRuns = Math.max(1, ...data.daily.map(p => outcomes.reduce((n,k) => n + p[k], 0)));
   const last = data.daily.at(-1);
-  const complete = p => p.measured_repositories === data.repository_count && data.repository_count > 0 && !data.unassigned_jobs;
-  const valid = data.daily.filter(complete);
+  const measured = last.measured_repositories;
+  const partial = measured > 0 && (measured < data.repository_count || data.unassigned_jobs > 0);
+  const coverage = dashboardT('management.measuredRepositories', {count: measured, total: data.repository_count});
+  const storageLabel = [
+    partial && dashboardT('management.storageSubtotal'),
+    coverage,
+    data.unassigned_jobs > 0 && dashboardT('management.unassignedJobs', {count: data.unassigned_jobs}),
+  ].filter(Boolean).join(' · ');
+  // The API carries samples forward. Equal counts within one response therefore
+  // cover the same repositories, even when some have never reported a size.
+  const comparable = p => measured > 0 && p.measured_repositories === measured && Number.isFinite(p.repository_bytes);
+  const valid = data.daily.filter(comparable);
   const maxBytes = Math.max(1, ...valid.map(p => p.repository_bytes));
   const minBytes = Math.min(...valid.map(p => p.repository_bytes));
-  const singlePoint = valid.length === 1 ? data.daily.findIndex(complete) : -1;
+  const singlePoint = valid.length === 1 ? data.daily.findIndex(comparable) : -1;
   let previous = false;
   const path = data.daily.map((p,i) => {
-    if (!complete(p)) { previous = false; return ''; }
+    if (!comparable(p)) { previous = false; return ''; }
     const x = 8 + i * 584 / Math.max(1, data.daily.length - 1);
     const y = 142 - p.repository_bytes / maxBytes * 126;
     const segment = `${previous ? 'L' : 'M'}${x.toFixed(1)},${y.toFixed(1)}`;
@@ -1008,7 +1018,7 @@ function renderDashboardTrends() {
     <div class="management-bars" role="img" aria-label="${escHtml(dashboardT('management.runCount', {count:data.run_count}))}">${data.daily.map(p => `<div class="management-bar" id="dashboard-day-${escHtml(p.date)}" title="${escHtml(p.date + ': ' + outcomes.map(k => `${p[k]} ${dashboardT(labels[k])}`).join(' · '))}">${outcomes.map(k => `<span class="${k}" style="height:${p[k]/maxRuns*100}%"></span>`).join('')}</div>`).join('')}</div>
     <div class="management-axis"><span>${escHtml(data.from)}</span><span>${escHtml(data.to)}</span></div>
     <div class="management-legend">${outcomes.map(k => `<span class="${k}"><i></i>${data.counts[k]} ${escHtml(dashboardT(labels[k]))}</span>`).join('')}</div></section>
-    <section>${dashboardChartHeading('dashboard-storage-info', 'management.repositoryTrend', 'management.repositoryHint')}<div class="management-metric"><strong>${escHtml(complete(last) ? dashboardMetricBytes(last.repository_bytes) : '—')}</strong><span>${escHtml(dashboardT('management.measuredRepositories', {count:last.measured_repositories,total:data.repository_count}))}</span></div>
+    <section>${dashboardChartHeading('dashboard-storage-info', 'management.repositoryTrend', 'management.repositoryHint')}<div class="management-metric"><strong>${escHtml(comparable(last) ? dashboardMetricBytes(last.repository_bytes) : '—')}</strong><span>${escHtml(storageLabel)}</span></div>
     <p class="management-note">${escHtml(dashboardT('management.lastMeasurement'))}: ${escHtml(data.repository_last_sample ? dashboardAbsoluteTimestamp(data.repository_last_sample) : '—')}</p>
     ${valid.length ? `<svg class="management-storage-chart" viewBox="0 0 600 150" preserveAspectRatio="none" role="img" aria-label="${escHtml(dashboardT('management.storageRange', {min:dashboardMetricBytes(minBytes),max:dashboardMetricBytes(maxBytes)}))}"><path d="M8 142H592" class="management-chart-axis"/><path d="${path}" class="management-chart-line"/>${singlePoint >= 0 ? `<circle cx="${8 + singlePoint * 584 / Math.max(1, data.daily.length - 1)}" cy="${142 - valid[0].repository_bytes / maxBytes * 126}" r="3" fill="currentColor"/>` : ''}</svg>` : `<div class="management-no-chart">${escHtml(dashboardT('management.noMeasurements'))}</div>`}
     <div class="management-axis"><span>${escHtml(data.from)}</span><span>${escHtml(data.to)}</span></div></section></div>`);
