@@ -1,6 +1,6 @@
 {
-  "archive": "cpython-3.14.11+20261208-x86_64-unknown-linux-gnu-pgo+lto-full.tar.zst",
-  "build": "20261208",
+  "archive": "cpython-3.14.11+20261211-x86_64-unknown-linux-gnu-pgo+lto-full.tar.zst",
+  "build": "20261211",
   "build_options": "pgo+lto",
   "components": {
     "bzip2": {
@@ -68,15 +68,15 @@
       "version": "1.6.0"
     }
   },
-  "downloads_sha256": "020b801a0ffe297b8e6523a71163fea2f1a181391d8dd5e34658dcf7ed863cbe",
+  "downloads_sha256": "628d0fb296d685ebce6eef3c2e1ff41b2efb265b8869d9affed5bf56c59996bb",
   "excluded_extensions": [
     "_dbm",
     "_tkinter"
   ],
   "glibc_minimum": "2.17",
-  "install_archive": "cpython-3.14.11+20261208-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
-  "install_sha256": "93d340a59969c47302e6f8e2a4fd8014d01f83996062dc3c3881a6f57ed86d3e",
-  "metadata_sha256": "5e2d27a559d14aa0a12706b124ef025c4689efb3ee7c7f077316a3b53cf293b4",
+  "install_archive": "cpython-3.14.11+20261211-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+  "install_sha256": "aaa35bdf0d0e1319bebdeb87b480c990ad47aecf3d76ac20bcfcb4f482907aaa",
+  "metadata_sha256": "637b92259dc0a65d61bddd0a735f256ae0118a8105a408363e0436a566a3f637",
   "minimum_component_versions": {
     "sqlite": "3.54.1"
   },
@@ -139,9 +139,9 @@
     "zstd": "1.6.0"
   },
   "schema": 2,
-  "sha256": "6c7aa3aafba4df0c5e1b67673c52594859dddba4f668638c409f1136cd0fe875",
+  "sha256": "7a2881c52b5e32cdf73351a6ae1b3ff582df06ad247aba712bb01604c96ae37f",
   "supplier": "astral-sh/python-build-standalone",
-  "supplier_commit": "36f883107d752dfa6bc5c01546d1765a617494d4",
+  "supplier_commit": "8e4de408f39222dad5101bdc04cf8bab9e8e49b5",
   "supplier_license_sha256": "1f256ecad192880510e84ad60474eab7589218784b9a50bc7ceee34c2b91f1d5",
   "target": "x86_64-unknown-linux-gnu",
   "version": "3.14.11"
