@@ -261,6 +261,12 @@ Jobs definieren, welche Daten wohin gesichert werden. Ein Job enthält:
 
 **Nächster Lauf** zeigt den geplanten Termin. Zeitpunkt und Dauer des letzten Laufs bleiben getrennte Angaben.
 
+**Backup vorziehen**
+
+Wenn Sie einen Einzeljob um 09:00 Uhr manuell starten und sein nächster Lauf für heute um 10:00 Uhr geplant ist, können Sie **Geplanten Lauf heute um 10:00 Uhr überspringen** auswählen. Maßgeblich ist die Uhrzeit des Unraid-Servers. Ohne Häkchen bleibt der Termin aktiv.
+
+Nur ein erfolgreicher Lauf erfüllt den ausgewählten Termin. Er löst dann auch bei ausgeschaltetem Server keine Überfälligkeitsmeldung aus. Bei Warnung, Fehler, Abbruch oder übersprungenem Backup bleibt der Termin bestehen. Spätere Termine, Jobgruppen und Restore-Tests bleiben unverändert. Die Option erscheint bei täglichen, wöchentlichen und monatlichen Plänen sowie bei benutzerdefinierten Plänen, deren nächste Ausführung die Erinnerungsfunktion berechnen kann.
+
 Die Jobs stehen in einzelnen kompakten Karten mit Abstand. Die Reiter **Einzeljobs/Jobgruppen** sind direkt an den Arbeitsbereich angesetzt. Die Jobanzahl steht bei **Alle Standorte** und bei jedem einzelnen Standort in derselben dezent umrahmten Zählmarke. Darunter liegt die beschriftete Standortleiste in einem gemeinsamen Rahmen, ohne Dropdown oder Pillen; die eigene Terminspalte zeigt Zeitpläne, letzten Restore-Test und Gültigkeit des Nachweises. Der Pfeil am Job öffnet einen gemeinsamen Detailbereich mit **Ablauf** und **Daten & Einstellungen**. Letzterer fasst Speicherdaten, Richtlinie, Archivpräfix, Beschreibung, Borg-/Repository-Checks und Restore-Nachweise zusammen. Beide Ansichten reservieren die Höhe des größeren Inhalts; beim Wechsel springt die Liste nicht. Geöffnete Details und die ausgewählte Ansicht bleiben bei Aktualisierungen erhalten.
 
 Dezente Marker unter dem Jobnamen zeigen konfigurierte **VMs**, **Docker**, **Datenbank**, **Pre-Skript** und **Post-Skript**. Skriptmarker zeigen aktuelle Zuweisungen, keine früheren Laufergebnisse; der Tooltip nennt den Skriptnamen und beim Post-Skript die Ausführungsbedingung.

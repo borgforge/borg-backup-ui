@@ -772,6 +772,20 @@ def main() -> int:
     hooks = {"post_when": "success"}
     scripts = {}
 
+    def cover_scheduled_run():
+        """Credit the server-validated slot only after successful backup and cleanup."""
+        from schedule_api import record_early_backup
+        try:
+            offer = json.loads(os.environ["BORG_UI_EARLY_RUN"])
+            if record_early_backup({"BACKUP_SCRIPTS_DIR": str(backup_scripts_dir)}, job_key, offer):
+                logging.info("Successful manual backup covers scheduled run %s", offer["at"])
+            else:
+                logging.info("Schedule changed, leaving scheduled runs unchanged")
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError):
+            logging.warning("Could not save early backup completion. The scheduled run remains active.")
+
+    early = os.environ.get("BORG_UI_REQUEST_SOURCE") == "manual" and os.environ.get("BORG_UI_EARLY_RUN")
+
     def complete_job(job):
         """Finish resource cleanup and Post before persisting the overall result."""
         nonlocal cleanup_done, exclusion_temp
@@ -965,6 +979,7 @@ def main() -> int:
             job_config, docker_manager=docker_mgr, vm_manager=vm_mgr,
             mail_config=mail_config, notification_config=env,
             phase_callback=set_phase, completion_callback=complete_job,
+            success_callback=cover_scheduled_run if early else None,
         ) as job:
             job.workflow = workflow
             if "docker-control" in resources:

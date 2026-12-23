@@ -299,6 +299,7 @@ class BackupJob:
         notification_config: Optional[Dict[str, str]] = None,
         phase_callback: Optional[Callable[[str], None]] = None,
         completion_callback: Optional[Callable[["BackupJob"], None]] = None,
+        success_callback: Optional[Callable[[], None]] = None,
     ) -> None:
         self.config = config
         self.docker_manager = docker_manager
@@ -307,6 +308,7 @@ class BackupJob:
         self.notification_config = notification_config
         self.phase_callback = phase_callback
         self.completion_callback = completion_callback
+        self.success_callback = success_callback
         self.hook_results: dict = {}
         self.workflow = None
         # Shared runner ledger; saved with the final report after service recovery.
@@ -381,6 +383,8 @@ class BackupJob:
         """Finalize status, recover stopped services and release the run lock.
 
         The optional completion callback runs after recovery and before status/notifications.
+        The success callback runs only after a successful create and finalization,
+        before refreshing the widget so it can reflect any schedule change.
         Returns False so an original exception propagates. Cleanup failures
         raise RuntimeError only when no original failure is being propagated.
         """
@@ -452,6 +456,10 @@ class BackupJob:
                     "lock release", lock_exc, cleanup_errors
                 )
             finally:
+                if (self.success_callback and not original_exception and not cleanup_errors
+                        and not self._skip_finish and not self._cancelled
+                        and self.backup_exit_code == 0 and self.exit_code == 0):
+                    self.success_callback()
                 self._refresh_unraid_dashboard_widget_cache(
                     self._last_status_file,
                     "backup finalization",

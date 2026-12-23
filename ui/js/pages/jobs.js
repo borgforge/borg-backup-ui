@@ -836,7 +836,7 @@ function renderJobCard(job) {
     </span>`);
   }
 
-  const nextRun = schedActive ? calcNextRun(sched.cron) : null;
+  const nextRun = schedActive ? (sched.next_run_at ? new Date(sched.next_run_at) : calcNextRun(sched.cron)) : null;
   const schedHtml = (job.enabled === false) ? '' : (sched
     ? `<div class="job-schedule-info ${schedActive ? '' : 'disabled'}">
          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="12" height="12">
@@ -1119,7 +1119,8 @@ async function setJobEnabled(jobKey, enabled) {
   }
 }
 
-function showStartModal(jobKey) {
+/** Confirm a manual start with a fresh, server-local choice for today's schedule. */
+async function showStartModal(jobKey) {
   const canStart = _isDataDirReady();
   if (!canStart) {
     showMsg('jobs-message', 'error', jobsT('jobs.dataDirRequired'));
@@ -1134,6 +1135,7 @@ function showStartModal(jobKey) {
 
   jobsState.pendingJobKey = jobKey;
   jobsState.confirmAction = 'start';
+  jobsState.earlyRun = null;
 
   const titleName = job.name || job.display_name || 'Backup';
   document.getElementById('modal-title').textContent = jobsT('jobs.startTitle', { name: titleName });
@@ -1182,13 +1184,40 @@ function showStartModal(jobKey) {
   if (confirmBtn) {
     confirmBtn.className = 'btn btn-primary';
     confirmBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><polygon points="5 3 19 12 5 21 5 3"/></svg> ${jobsT('jobs.startNow')}`;
-    confirmBtn.disabled = false;
+    confirmBtn.disabled = true;
   }
   if (pwWrap) pwWrap.classList.add('hidden');
   if (pwCb) pwCb.checked = false;
   if (pwPath) pwPath.textContent = '';
   document.getElementById('confirm-modal').classList.remove('hidden');
   captureConfirmModalCloseSnapshot();
+
+  const request = {};
+  jobsState.startRequest = request;
+  let offer = null;
+  let unavailable = false;
+  try {
+    const response = await fetch('/api/schedules', {signal: window.AbortSignal?.timeout?.(5000)});
+    if (!response.ok) throw new Error('schedule unavailable');
+    offer = (await response.json())[jobKey]?.early_run;
+  } catch {
+    unavailable = true;
+  }
+  if (jobsState.startRequest !== request || jobsState.confirmAction !== 'start' || jobsState.pendingJobKey !== jobKey) return;
+  if (offer) {
+    jobsState.earlyRun = offer;
+    const time = offer.at.slice(11, 16);
+    items.push(`<label class="modal-info-item form-checkbox-row">
+      <input type="checkbox" id="modal-cover-scheduled-run">
+      <span class="modal-info-text"><strong>${escHtml(jobsT('jobs.earlyRun', { time }))}</strong><br>
+      ${escHtml(jobsT('jobs.earlyRunHint'))}</span>
+    </label>`);
+  } else if (unavailable) {
+    items.push(`<div class="modal-info-item warning">${escHtml(jobsT('jobs.scheduleUnavailable'))}</div>`);
+  }
+  infoEl.innerHTML = items.join('');
+  captureConfirmModalCloseSnapshot();
+  if (confirmBtn) confirmBtn.disabled = false;
 }
 
 function showCancelJobModal(jobKey) {
@@ -1222,6 +1251,8 @@ function closeModal(options = {}) {
     () => closeModal({ force: true })
   ) === false) return false;
   document.getElementById('confirm-modal').classList.add('hidden');
+  jobsState.startRequest = null;
+  jobsState.earlyRun = null;
   jobsState.pendingJobKey = null;
   jobsState.pendingDeleteJobKey = null;
   jobsState.confirmAction = 'start';
@@ -1365,6 +1396,10 @@ async function confirmJobDelete() {
 async function confirmJobStart() {
   const jobKey = jobsState.pendingJobKey;
   if (!jobKey) return;
+  const body = { job_key: jobKey };
+  if (jobsState.earlyRun && document.getElementById('modal-cover-scheduled-run')?.checked) {
+    body.early_run = jobsState.earlyRun;
+  }
 
   closeModal({ force: true });
 
@@ -1375,10 +1410,10 @@ async function confirmJobStart() {
     const res = await fetch('/api/jobs/run', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ job_key: jobKey }),
+      body: JSON.stringify(body),
     });
     const data = await res.json();
-    if (!res.ok) throw new Error(apiErrorMessage(data, res.status));
+    if (!res.ok) throw new Error(data.code === 'early_run_changed' ? jobsT('jobs.earlyRunChanged') : apiErrorMessage(data, res.status));
 
     await refreshJobs();
   } catch (err) {
@@ -1757,7 +1792,10 @@ async function saveScheduleAction() {
     const data = await res.json();
     if (!res.ok) throw new Error(apiErrorMessage(data, res.status));
     const schedules = _coreSchedules();
-    schedules[jobKey] = { cron, enabled };
+    const previous = schedules[jobKey];
+    if (!previous || previous.cron !== cron || previous.enabled !== enabled) {
+      schedules[jobKey] = { cron, enabled };
+    }
     _coreSetSchedules(schedules);
     closeScheduleModal({ force: true });
     _onScheduleChanged(jobKey);

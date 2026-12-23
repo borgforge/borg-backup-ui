@@ -54,6 +54,71 @@ def get_schedules(config: dict) -> dict:
         return {}
 
 
+def early_run_offer(job_key: str, schedule: dict, now: datetime) -> dict | None:
+    """Identify a later slot today on the active individual schedule, in server time."""
+    from notification_reminder_api import _next_expected_run
+
+    if (job_key == "restore_test" or not schedule.get("enabled", True)
+            or schedule.get("pending_apply")):
+        return None
+    cron = str(schedule.get("cron") or "").strip()
+    slot = _next_expected_run(cron, now)
+    if not slot or slot.date() != now.date() or schedule.get("covered_run") == slot.isoformat():
+        return None
+    return {"job_key": job_key, "at": slot.isoformat(), "cron": cron,
+            "effective_since": schedule.get("effective_since", "")}
+
+
+def scheduled_run_covered(schedule: dict, now: datetime) -> bool:
+    """Match today's most recent cron slot even if the local HTTP request was delayed."""
+    from notification_reminder_api import _latest_expected_run
+
+    covered = schedule.get("covered_run")
+    if not covered:
+        return False
+    slot = _latest_expected_run(schedule["cron"], now)
+    return slot is not None and slot.date() == now.date() and slot.isoformat() == covered
+
+
+def schedules_for_ui(config: dict) -> dict:
+    """Add transient start choices and the next uncovered time to the UI response."""
+    from notification_reminder_api import next_backup_run
+
+    schedules = get_schedules(config)
+    now = datetime.now()
+    for key, row in schedules.items():
+        if not isinstance(row, dict) or key == "restore_test":
+            continue
+        offer = early_run_offer(key, row, now)
+        if offer:
+            row["early_run"] = offer
+        if row.get("covered_run") and row["covered_run"] > now.isoformat():
+            upcoming = next_backup_run(row, now)
+            if upcoming:
+                row["next_run_at"] = upcoming.astimezone().isoformat()
+    return schedules
+
+
+@_schedule_transaction
+def record_early_backup(config: dict, job_key: str, offer: dict) -> bool:
+    """Persist one successful early backup under the inventory lock.
+
+    Ignore a changed, disabled or deleted schedule. A long backup may finish
+    after the chosen slot. Never transfer its credit to a later occurrence.
+    Storage errors propagate to the runner for logging.
+    """
+    schedules = get_schedules(config)
+    row = schedules.get(job_key)
+    if (not row or job_key != offer["job_key"] or not row.get("enabled", True) or row.get("pending_apply")
+            or row.get("cron", "").strip() != offer["cron"]
+            or row.get("effective_since", "") != offer["effective_since"]
+            or (row.get("covered_run") or "") >= offer["at"]):
+        return False
+    row["covered_run"] = offer["at"]
+    atomic_write_json(_schedules_path(config), schedules)
+    return True
+
+
 @_schedule_transaction
 def save_schedule(config: dict, job_key: str, cron: str, enabled: bool) -> dict:
     """Validate, persist and install one job schedule into crontab.
@@ -141,7 +206,8 @@ def write_schedules(config: dict, schedules: dict, *, validate_known_jobs: bool 
     ``validate_known_jobs=False`` allows cleanup of orphaned entries without
     requiring their deleted jobs to resolve. Invalid cron expressions raise.
     New/changed schedules are marked pending; activation metadata is taken
-    only from the existing local row, never from imports. Legacy rows are
+    only from the existing local row, never from imports. The same applies
+    to an occurrence already covered by an early backup. Legacy rows are
     left without an effective time until changed or re-enabled.
     """
     previous = get_schedules(config)
@@ -158,7 +224,7 @@ def write_schedules(config: dict, schedules: dict, *, validate_known_jobs: bool 
         unchanged = (" ".join(str(old.get("cron") or "").split()) == cron
                      and bool(old.get("enabled", True)) == row["enabled"])
         if unchanged:
-            for field in ("effective_since", "pending_apply"):
+            for field in ("effective_since", "pending_apply", "covered_run"):
                 if field in old:
                     row[field] = old[field]
         elif row["enabled"]:

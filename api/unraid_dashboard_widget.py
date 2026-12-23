@@ -693,7 +693,7 @@ def _next_backups(config: dict, jobs: list[dict[str, Any]], now: datetime) -> li
     Return an empty list if schedules cannot be read; never execute a job.
     """
     try:
-        from notification_reminder_api import _next_expected_run
+        from notification_reminder_api import next_backup_run
         from schedule_api import get_schedules
 
         schedules = get_schedules(config)
@@ -706,7 +706,7 @@ def _next_backups(config: dict, jobs: list[dict[str, Any]], now: datetime) -> li
         schedule = schedules.get(key) if isinstance(schedules, dict) else None
         if not key or not isinstance(schedule, dict) or not bool(schedule.get("enabled", True)):
             continue
-        next_run = _next_expected_run(str(schedule.get("cron") or ""), local_now)
+        next_run = next_backup_run(schedule, local_now)
         if next_run is None:
             continue
         rows.append((next_run, {

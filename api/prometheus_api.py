@@ -157,7 +157,7 @@ def _labels(job: dict) -> dict:
 
 def _backups(metrics: Metrics, config: dict, jobs: list[dict], now: datetime) -> None:
     from status import StatusStore, status_storage_unavailable_reason, successful_backups_by_key
-    from notification_reminder_api import _backup_overdue_item, _backup_overdue_tolerance_hours, _next_expected_run
+    from notification_reminder_api import _backup_overdue_item, _backup_overdue_tolerance_hours, next_backup_run
     path = Path(config.get("STATUS_DIR") or "/mnt/user/backup-status")
     if status_storage_unavailable_reason(path):
         raise OSError("Status storage unavailable")
@@ -199,7 +199,7 @@ def _backups(metrics: Metrics, config: dict, jobs: list[dict], now: datetime) ->
                                       _backup_overdue_tolerance_hours(config))
             if due.get("state") not in {"missing_status", "unsupported"}:
                 metrics.add("backup_overdue", "Backup overdue according to the plugin reminder policy.", int(str(due.get("state")).startswith("overdue_")), **labels)
-            upcoming = _next_expected_run(schedule["cron"], now)
+            upcoming = next_backup_run(schedule, now)
             metrics.add("backup_next_run_timestamp_seconds", "Next configured backup schedule occurrence; execution is not guaranteed.", upcoming.timestamp() if upcoming else None, **labels)
 
 
