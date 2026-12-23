@@ -191,3 +191,27 @@ def test_operation_label_never_copies_a_sensitive_argument():
     audit.finished(0)
     assert all('opaque-value' not in line for line in lines)
     assert lines[0].startswith('BORG_EXEC [command]')
+
+
+@pytest.mark.parametrize("repo,limit,expected", [
+    ("ssh://user@host/./repo", 4882, ["--upload-ratelimit=4882"]),
+    ("ssh://user@host/./repo", 0, []), ("/mnt/backup", 4882, []),
+])
+def test_upload_limit_only_for_ssh_create(monkeypatch, tmp_path, repo, limit, expected):
+    commands = []
+
+    def popen(command, **kwargs):
+        commands.append(command)
+        return SimpleNamespace(stdout=io.StringIO(), wait=lambda: 0, returncode=0)
+
+    monkeypatch.setattr(borg_runner.subprocess, "Popen", popen)
+    config = borg_runner.BorgConfig.from_config({
+        "BORG_REPO": repo, "BORG_UPLOAD_RATELIMIT": str(limit),
+        "BORG_CHECK_FLAG_FILE": str(tmp_path / "flag"),
+    })
+    runner = borg_runner.BorgRunner(config)
+    assert runner.create([tmp_path], "backup") == 0
+    assert runner.maintenance("backup") == 0
+    assert [cmd[1] for cmd in commands] == ["create", "prune", "compact", "check"]
+    for cmd in commands:
+        assert [arg for arg in cmd if "ratelimit" in arg] == (expected if cmd[1] == "create" else [])

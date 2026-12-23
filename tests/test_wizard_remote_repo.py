@@ -170,8 +170,9 @@ def test_wizard_preview_validation_defers_appdata_risk_ack_until_save(tmp_path: 
         validate_params(params, tmp_path / "scripts", tmp_path / "data", ui_config=config)
 
 
-@pytest.mark.parametrize("force", [None, False, True])
-def test_save_storagebox_job_uses_existing_repository_object(tmp_path: Path, force):
+@pytest.fixture
+def ssh_job_config(tmp_path: Path):
+    """Provide an isolated SSH target and repository for wizard save and transfer tests."""
     config = {"BACKUP_SCRIPTS_DIR": str(tmp_path / "data")}
     write_storage_store(config, {"storages": [{
         "storage_key": "storage_storagebox_test",
@@ -195,6 +196,72 @@ def test_save_storagebox_job_uses_existing_repository_object(tmp_path: Path, for
         "relative_path": "borg-backup-flash",
         "encryption": "none",
     }]})
+    return config
+
+
+def test_upload_limit_roundtrip(tmp_path: Path, ssh_job_config):
+    from jobs_api import list_jobs
+    from settings_transfer_api import ConfigurationExportError, export_jobs_bundle, import_jobs_bundle
+    config = ssh_job_config
+    scripts = tmp_path / "scripts"
+    rate = {"value": "40", "unit": "Mbit/s"}
+    params = dict(_storagebox_params(), repository_key="repo_flash_storagebox_test",
+                  upload_limit=rate, source_paths=[str(tmp_path)])
+    validate_params(params, scripts, tmp_path / "data", ui_config=config)
+    assert generate_flow_preview(params, config, scripts)["summary"]["upload_limit_kib"] == 4882
+    result = save_job(params, scripts, tmp_path / "data", config)
+    key = result["job_id"]
+    assert load_job_for_wizard(key, scripts, config)["upload_limit"] == rate
+    assert list_jobs(config, {})[0]["upload_limit"] == rate
+    bundle = export_jobs_bundle(config)["bundle"]
+    target = {"BACKUP_SCRIPTS_DIR": str(tmp_path / "imported")}
+    import_jobs_bundle(target, bundle, dry_run=False)
+    assert export_jobs_bundle(target)["bundle"]["jobs"][0]["upload_limit"] == rate
+    bundle["jobs"][0]["upload_limit"] = {"unit": "KiB/s", "value": "-1"}
+    with pytest.raises(ConfigurationExportError):
+        import_jobs_bundle(target, bundle)
+    params.update(existing_job_key=key, _wizard_mode="edit", upload_limit=None)
+    save_job(params, scripts, tmp_path / "data", config)
+    assert load_job_for_wizard(key, scripts, config)["upload_limit"] is None
+    assert "upload_limit" not in json.loads(Path(result["metadata_path"]).read_text())
+
+
+@pytest.mark.parametrize("unit,value,expected", [
+    ("Mbit/s", "40", 4882), ("MB/s", "5", 4882), ("KiB/s", 128, 128),
+    ("MB/s", "1.024", 1000), ("Mbit/s", "0.009", 1),
+])
+def test_upload_limit_units(unit, value, expected):
+    from job_settings import upload_limit_kib
+    assert upload_limit_kib({"location": "storagebox", "upload_limit": {"unit": unit, "value": value}}) == expected
+
+
+def test_existing_ssh_jobs_have_no_limit():
+    from job_settings import upload_limit_kib
+    assert upload_limit_kib({"location": "storagebox"}) == 0
+
+
+@pytest.mark.parametrize("limit", [
+    False, "40", {"unit": "MB/s", "value": "1", "extra": True}, {}, {"unit": "KiB/s", "value": 0}, {"unit": "KiB/s", "value": "1.5"},
+    {"unit": "MB/s", "value": "0.001"}, {"unit": "Mbit/s", "value": "0.008"},
+    {"unit": "MB/s", "value": "1e2"}, {"unit": "X", "value": "1"},
+    {"unit": "KiB/s", "value": "5 --other"}, {"unit": [], "value": 1},
+])
+def test_invalid_upload_limit_rejected(limit):
+    from job_settings import JobSettingsError, upload_limit_kib
+    with pytest.raises(JobSettingsError):
+        upload_limit_kib({"location": "storagebox", "upload_limit": limit})
+
+
+@pytest.mark.parametrize("location", ["local", "usb", "smb"])
+def test_upload_limit_requires_ssh(location):
+    from job_settings import JobSettingsError, upload_limit_kib
+    with pytest.raises(JobSettingsError):
+        upload_limit_kib({"location": location, "upload_limit": {"unit": "MB/s", "value": 5}})
+
+
+@pytest.mark.parametrize("force", [None, False, True])
+def test_save_storagebox_job_uses_existing_repository_object(tmp_path: Path, force, ssh_job_config):
+    config = ssh_job_config
     params = _storagebox_params()
     params["repository_key"] = "repo_flash_storagebox_test"
     params["vm_control"] = {"mode": "selected", "selected": ["test-vm"]}

@@ -148,6 +148,8 @@ Beim Aufklappen wird die Karte bei Bedarf wie bei den Repositories in den sichtb
 9. **Pre-/Post-Skripte:** optionale, zentral gespeicherte Skripte zuordnen.
 10. **Flow-Vorschau:** endgültige Prüfung des geplanten Ablaufs.
 
+**SSH-Upload begrenzen** ist in Schritt 2 bei SSH-Zielen verfügbar. Das Limit gilt pro Job beim Erstellen des Archivs. Geben Sie Mbit/s, MB/s oder ganze KiB/s an. Borg verwendet ganze KiB/s und rundet den umgerechneten Wert ab. So entsprechen 40 Mbit/s (5 MB/s) einem Limit von 4882 KiB/s. Bei parallelen Jobs addieren sich die Raten. Entfernen Sie das Häkchen für unbegrenzten Upload (Standard). Wiederherstellung und Wartung bleiben unverändert.
+
 Docker und VMs werden bei ausgeschalteter Steuerung übersprungen. Jobname, dauerhafte Job-ID und Archivpräfix sind getrennt; Umbenennen verändert die Identität nicht. Prune verwendet nur den aktuellen Präfix, Browse & Restore auch die gespeicherten früheren Präfixe.
 
 > [!IMPORTANT] Retention-Werte zählen Zeiträume mit Backups. Wählen Sie „Gestaffelt“, „Letzte X Archive“ oder „Alle behalten“. Ein Zeitfenster wie „alle Archive der letzten 7 Tage“ ergänzt Zählregeln und darf nicht allein aktiv sein. `0` deaktiviert eine Regel. Leere Regeln und „letzte 0“ sind gesperrt. Eine kleine Anzahl kann viele ältere Archive zur Löschung freigeben. Das Info-i erklärt jede Strategie und ihre Löschwirkung, ohne den Wizard zu verlängern.

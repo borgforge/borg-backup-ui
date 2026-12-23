@@ -110,6 +110,7 @@ class BorgConfig:
     # Grund: Initial-Backups (z. B. 1.5TB via 5MB/s) können mehrere Tage laufen.
     max_runtime_hours: int = 0
     file_activity: bool = False
+    upload_ratelimit: int = 0  # KiB/s, SSH create only
 
     @classmethod
     def from_config(cls, config: Dict[str, str]) -> "BorgConfig":
@@ -147,6 +148,7 @@ class BorgConfig:
             compression=config.get("BORG_COMPRESSION", "lz4") or "lz4",
             checkpoint_interval=_int("BORG_CHECKPOINT_INTERVAL", 1800),
             file_activity=_bool("BORG_FILE_ACTIVITY"),
+            upload_ratelimit=_non_negative_int("BORG_UPLOAD_RATELIMIT", 0),
             max_runtime_hours=_non_negative_int("BORG_MAX_RUNTIME_HOURS", 0),
         )
 
@@ -406,7 +408,8 @@ class BorgRunner:
         """
         Erstellt ein neues Borg-Archiv und protokolliert maskierten Aufruf/Exit-Code.
 
-        Entspricht dem 'borg create' Aufruf in allen Backup-Skripten.
+        Bei SSH-Zielen begrenzt ein positiver Wert von upload_ratelimit den
+        Upload dieses Archivs in KiB/s. Ohne Limit bleibt der Aufruf unverändert.
         Exit 0 = OK, 1 = Warnungen (Backup nutzbar), ≥2 = Fehler.
         JSON-Fortschritt wird nur als fluechtiger Prozessstatus weitergegeben.
         Abschlussstatistik, Diagnostik und optionale Dateiaktivitaet bleiben im Log.
@@ -447,6 +450,9 @@ class BorgRunner:
             f"--checkpoint-interval={self.config.checkpoint_interval}",
             "--files-cache=ctime,size",
         ]
+        if repo.startswith("ssh://") and self.config.upload_ratelimit > 0:
+            cmd.append(f"--upload-ratelimit={self.config.upload_ratelimit}")
+            logger.info("SSH upload limit for borg create: %d KiB/s", self.config.upload_ratelimit)
         if self.config.file_activity:
             cmd.extend(["--list", "--filter=AME"])
         cmd.extend(exclude_args)

@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
 
+from job_settings import upload_limit_kib
 from job_source_paths import SourcePathValidationError, normalize_source_paths
 
 
@@ -296,6 +297,7 @@ def validate_params(
         repository_location = "storagebox"
     if repository_location != location:
         raise ValueError("Selected repository does not match the selected storage location")
+    upload_limit_kib(params)
     requested_storage_key = str(params.get("storage_key") or "").strip()
     if requested_storage_key and requested_storage_key != selected_storage_key:
         raise ValueError("Selected repository does not belong to the selected storage target")
@@ -443,6 +445,7 @@ def load_job_for_wizard(job_key: str, scripts_dir: Path, ui_config: dict) -> dic
         assignment_error = str(exc)
     from job_settings import explicit_job_settings
     compression, effective_retention = explicit_job_settings(meta)
+    upload_limit_kib(meta)
     from job_exclusions import exported_file
     from jobs_api import get_jobs_meta_dir
     file_copy = None
@@ -489,6 +492,7 @@ def load_job_for_wizard(job_key: str, scripts_dir: Path, ui_config: dict) -> dic
         "unmount_after_run": meta_unmount_after_run,
         "compression": compression,
         "file_activity": meta_file_activity,
+        "upload_limit": meta.get("upload_limit"),
         "encryption": str(repository_context.get("encryption") or ""),
         "passphrase": "",
         "retention_mode": effective_retention.get("mode", "tiered"),
@@ -623,6 +627,7 @@ def generate_flow_preview(params: dict, ui_config: Optional[dict] = None, script
             "vm_selected": vm_control["selected"],
             "retention": retention,
             "file_activity": file_activity,
+            "upload_limit_kib": upload_limit_kib(params),
         },
         "steps": steps,
         "step_codes": step_codes,
@@ -757,6 +762,10 @@ def _save_job_locked(params: dict, scripts_dir: Path, data_root: Optional[Path] 
     metadata["repository_key"] = selected_repository_key
     metadata.pop("backup_type", None)
     metadata.pop("type_id", None)
+    if "upload_limit" in params or location != "storagebox":
+        metadata["upload_limit"] = params.get("upload_limit")
+    if not upload_limit_kib(metadata):
+        metadata.pop("upload_limit", None)
     explicit_job_settings(metadata)
     if isinstance(existing.get("restore_test_policy"), dict):
         metadata["restore_test_policy"] = dict(existing["restore_test_policy"])

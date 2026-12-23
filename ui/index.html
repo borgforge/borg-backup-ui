@@ -1609,6 +1609,22 @@
                 <option value="none" data-i18n="wizard.compressionNone">none (keine Kompression)</option>
               </select>
             </div>
+            <div class="form-group hidden" id="wiz-upload-setting">
+              <label class="form-checkbox-row">
+                <input type="checkbox" id="wiz-upload-enabled" aria-controls="wiz-upload-fields">
+                <span data-i18n="wizard.uploadEnable">SSH-Upload begrenzen</span>
+              </label>
+              <div id="wiz-upload-fields" class="wizard-upload-fields hidden">
+                <input class="form-input" id="wiz-upload-value" type="text" inputmode="decimal"
+                  aria-label="Upload-Limit" data-i18n-aria-label="wizard.uploadLimit" aria-describedby="wiz-upload-hint">
+                <select class="form-select" id="wiz-upload-unit" aria-label="Einheit" data-i18n-aria-label="wizard.uploadUnit">
+                  <option>Mbit/s</option>
+                  <option>MB/s</option>
+                  <option>KiB/s</option>
+                </select>
+              </div>
+              <div class="form-hint" id="wiz-upload-hint" aria-live="polite"></div>
+            </div>
           </section>
         </div>
       </div>

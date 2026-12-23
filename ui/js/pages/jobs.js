@@ -541,6 +541,8 @@ function renderJobDataSettings(job) {
   return `${job.description ? `<div class="job-description">${renderDescriptionMarkdown(job.description)}</div>` : ''}
     <section class="job-settings-facts"><h3>${escHtml(jobsT('jobs.policy'))}</h3><dl>
       <div><dt>${escHtml(jobsT('jobs.compressionShort'))}</dt><dd>${escHtml(job.compression || '—')}</dd></div>
+      ${job.location === 'storagebox' ? `<div><dt>${escHtml(jobsT('wizard.uploadLimit'))}</dt>
+        <dd>${escHtml(job.upload_limit ? `${job.upload_limit.value} ${job.upload_limit.unit}` : jobsT('wizard.uploadUnlimited'))}</dd></div>` : ''}
       <div><dt>${escHtml(jobsT('jobs.retentionShort'))}</dt><dd>${escHtml(retentionText || '—')}</dd></div>
       <div><dt>${escHtml(jobsT('jobs.compact.archivePrefix'))}</dt><dd>${escHtml(job.archive_prefix || '—')}</dd></div>
     </dl></section>${renderJobSavedStatus(job)}`;

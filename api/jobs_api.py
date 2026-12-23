@@ -385,6 +385,7 @@ class JobInfo:
     file_activity: bool = False
     archive_prefix: str = ""
     has_database: bool = False  # Current profile assignments, independent of run history.
+    upload_limit: Optional[dict] = None
 
     @property
     def display_name(self) -> str:
@@ -772,6 +773,7 @@ def _discover_jobs_uncached(scripts_dir: Path, data_root: Path | None = None) ->
         standard: str = "wizard",
         enabled: bool = True,
         compression: str = "",
+        upload_limit: Optional[dict] = None,
         retention: Optional[dict] = None,
         retention_daily: str = "",
         retention_weekly: str = "",
@@ -831,6 +833,7 @@ def _discover_jobs_uncached(scripts_dir: Path, data_root: Path | None = None) ->
             file_activity=file_activity,
             archive_prefix=archive_prefix,
             compression=str(compression or "").strip(),
+            upload_limit=upload_limit,
             retention=retention,
             retention_daily=str(retention_daily or "").strip(),
             retention_weekly=str(retention_weekly or "").strip(),
@@ -913,6 +916,7 @@ def _discover_jobs_uncached(scripts_dir: Path, data_root: Path | None = None) ->
                 enabled=bool(raw.get("enabled", True)),
                 file_activity=str(raw.get("file_activity", False)).strip().lower() in {"1", "true", "yes", "on"},
                 compression=str(raw.get("compression") or "").strip(),
+                upload_limit=raw.get("upload_limit") if location == "storagebox" else None,
                 retention=retention,
                 retention_daily=str(retention.get("daily") or "").strip(),
                 retention_weekly=str(retention.get("weekly") or "").strip(),
@@ -991,6 +995,7 @@ def list_jobs(config: dict, latest_statuses: dict) -> List[dict]:
     angereichert mit dem letzten Backup-Status einschließlich optionaler
     Job-/Borg-Schritte, letztem Erfolg, Gesamtdauer, Run-ID und gespeichertem Logpfad.
     has_database kennzeichnet aktuelle Profilzuweisungen, unabhängig vom Laufstatus.
+    upload_limit enthält Wert und Einheit für begrenzte SSH-Jobs, sonst None.
     """
     scripts_dir = resolve_scripts_dir(config)
     data_root = resolve_data_root(config)
@@ -1050,6 +1055,7 @@ def list_jobs(config: dict, latest_statuses: dict) -> List[dict]:
                 "standard": info.standard,
                 "enabled": info.enabled,
                 "compression": info.compression,
+                "upload_limit": info.upload_limit,
                 "retention": info.retention,
                 "retention_daily": info.retention_daily,
                 "retention_weekly": info.retention_weekly,

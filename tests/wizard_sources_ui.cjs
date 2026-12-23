@@ -53,6 +53,41 @@ const {chromium} = require('playwright');
     assert.equal((await page.locator('#wiz-source-paths').inputValue()).split('\n').length,44);
     assert.equal(await page.evaluate(()=>wizardState.sourcePaths.length),44);
     if(process.env.BBUI_SCREENSHOT_DIR)await page.screenshot({path:`${process.env.BBUI_SCREENSHOT_DIR}/wizard-folders-${language}.png`});
+    // SSH upload limits are optional and must never leak to a different target (#987).
+    await page.evaluate(()=>{
+      document.getElementById('wiz-location').addEventListener('change', wizardUpdateUploadLimit);
+      document.getElementById('wiz-upload-enabled').addEventListener('change', wizardUpdateUploadLimit);
+      document.getElementById('wiz-upload-value').addEventListener('input', wizardUpdateUploadLimit);
+      document.getElementById('wiz-upload-unit').addEventListener('change', wizardUpdateUploadLimit);
+      wizardSetUploadLimit(null);
+    });
+    const location=page.locator('#wiz-location');
+    const enabled=page.locator('#wiz-upload-enabled');
+    const value=page.locator('#wiz-upload-value');
+    assert.equal(await enabled.isVisible(),false);
+    await location.selectOption('storagebox');
+    assert.equal(await value.isVisible(),false);
+    await enabled.check();
+    await value.fill('40');
+    assert.match(await page.locator('#wiz-upload-hint').textContent(),/5 MB\/s .*4882 KiB\/s/);
+    await page.selectOption('#wiz-upload-unit','MB/s');
+    await value.fill('1,024');
+    assert.deepEqual(await page.evaluate(()=>wizardUploadLimit()),{unit:'MB/s',value:'1.024'});
+    assert.match(await page.locator('#wiz-upload-hint').textContent(),/1000 KiB\/s/);
+    await page.selectOption('#wiz-upload-unit','KiB/s');
+    assert.equal(await value.getAttribute('aria-invalid'),'true');
+    for (const target of ['local','smb','usb']) {
+      await location.selectOption(target);
+      assert.equal(await enabled.isVisible(),false);
+      assert.equal(await page.evaluate(()=>wizardUploadLimit()),null);
+    }
+    await location.selectOption('storagebox');
+    await page.evaluate(()=>wizardSetUploadLimit({value:'512',unit:'KiB/s'}));
+    assert.equal(await value.inputValue(),'512');
+    assert.equal(await value.getAttribute('aria-invalid'),'false');
+    await enabled.uncheck();
+    assert.equal(await page.evaluate(()=>wizardUploadLimit()),null);
+    await enabled.check();
     await page.setViewportSize({width:390,height:844});
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await page.locator('[data-source-tab=databases]').click();

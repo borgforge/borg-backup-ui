@@ -331,6 +331,8 @@ Der **Job-Name** ist ein Anzeigename. Die **Job-ID** ist eine davon unabhängige
 
 Die kompakte Ansicht zeigt links **Backup-Quellen** und rechts das **Backup-Ziel**. Links wählen Sie in getrennten Reitern Ordner und Datenbankprofile aus. Beide Reiter zeigen die Anzahl ausgewählter Einträge; lange Listen scrollen innerhalb des Bereichs. Ausschlüsse werden im nächsten Schritt festgelegt. Rechts werden Speichertyp, konkretes Speicherziel, ein vorhandenes Repository und die Job-Kompression gewählt. Die Repository-Liste zeigt ausschließlich Repositorys, die zum ausgewählten Speicherziel gehören. Repository-Pfade werden im Job nicht mehr frei eingegeben.
 
+**SSH-Upload begrenzen** ist in Schritt 2 bei SSH-Zielen verfügbar. Das Limit gilt pro Job beim Erstellen des Archivs. Geben Sie Mbit/s, MB/s oder ganze KiB/s an. Borg verwendet ganze KiB/s und rundet den umgerechneten Wert ab. So entsprechen 40 Mbit/s (5 MB/s) einem Limit von 4882 KiB/s. Bei parallelen Jobs addieren sich die Raten. Entfernen Sie das Häkchen für unbegrenzten Upload (Standard). Wiederherstellung und Wartung bleiben unverändert.
+
 Typische Ordner, die gesichert werden:
 
 - `/boot/`
