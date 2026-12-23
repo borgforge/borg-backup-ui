@@ -148,6 +148,8 @@ Explicitly opening a card brings it into view when necessary, matching repositor
 9. **Pre/Post scripts:** Assign optional centrally stored scripts.
 10. **Flow Preview:** Final review of the planned workflow.
 
+**Limit SSH upload speed** is available in step 2 for SSH targets. The limit applies per job during archive creation. Enter Mbit/s, MB/s or whole KiB/s. The wizard rounds down to whole KiB/s for Borg. For example, 40 Mbit/s (5 MB/s) sets a limit of 4882 KiB/s. Concurrent jobs add up. Clear the checkbox for unlimited uploads (default). Restores and maintenance are unaffected.
+
 Docker and VM steps are skipped when control is off. Job name, permanent Job ID and archive prefix are separate; renaming preserves identity. Prune uses only the current prefix, while Browse & Restore also includes saved previous prefixes.
 
 > [!IMPORTANT] Retention values count periods containing backups. Choose “Tiered”, “Last X archives” or “Keep all”. A time window such as “all archives from the last 7 days” supplements count rules and cannot be used alone. `0` disables a rule. Empty policies and “last 0” are blocked. A small count can permit deletion of many older archives. The info button explains each strategy and its deletion effect without expanding the wizard.

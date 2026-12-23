@@ -136,6 +136,7 @@ def test_wizard_runner_resolves_repository_and_secret_from_repository_object(
     env, metadata = wizard_runner._load_env_from_job(job_id('appdata_local'), tmp_path / "scripts", tmp_path)
 
     assert env["BORG_REPO"] == "/mnt/backup/borg-backup-appdata"
+    assert env["BORG_UPLOAD_RATELIMIT"] == "0"
     assert metadata["repository_key"] == "repo_appdata_test"
     assert metadata["_resolved_repository"]["passphrase_ref"] == str(secret)
     assert json.loads(env["BACKUP_PATHS_JSON"]) == ["/mnt/user/appdata"]
@@ -157,6 +158,7 @@ def test_wizard_runner_keeps_ssh_identity_and_keepalive_options(tmp_path: Path, 
         "backup_type": "appdata",
         "location": "storagebox",
         "repository_key": "repo_appdata_storagebox",
+        "upload_limit": {"value": "5", "unit": "MB/s"},
         "source_paths": ["/mnt/user/appdata"],
         "compression": "lz4",
         "retention": {"daily": "7", "weekly": "4", "monthly": "6", "yearly": "3"},
@@ -195,6 +197,7 @@ def test_wizard_runner_keeps_ssh_identity_and_keepalive_options(tmp_path: Path, 
 
     env, _metadata = wizard_runner._load_env_from_job(job_id('appdata_storagebox'), tmp_path / "scripts", tmp_path)
 
+    assert env["BORG_UPLOAD_RATELIMIT"] == "4882"
     tokens = shlex.split(env["BORG_RSH"])
     assert tokens[tokens.index("-i") + 1] == str(key_path)
     assert "ServerAliveInterval=30" in tokens

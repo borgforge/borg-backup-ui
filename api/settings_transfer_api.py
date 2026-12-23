@@ -80,7 +80,7 @@ def _validate_jobs_bundle(bundle: dict) -> None:
     for invalid SSH fields before import writes any data.
     """
     from job_identity import metadata_job_id
-    from job_settings import JOB_SETTINGS_SCHEMA, explicit_job_settings
+    from job_settings import JOB_SETTINGS_SCHEMA, explicit_job_settings, upload_limit_kib
     from archive_prefix import job_archive_prefixes
     from job_source_paths import normalize_source_paths
     if not isinstance(bundle, dict) or bundle.get("format") not in {"bbui-job-bundle-v3", "bbui-job-bundle-v4", "bbui-job-bundle-v5"} or not isinstance(bundle.get("jobs"), list):
@@ -116,6 +116,7 @@ def _validate_jobs_bundle(bundle: dict) -> None:
         try:
             metadata_job_id(job)
             explicit_job_settings(job)
+            upload_limit_kib(job)
             job_archive_prefixes(job)
             normalize_source_paths(job.get("source_paths"), allow_empty=bool(job.get("database_profile_ids")))
             from job_exclusions import marker_names, upload_bytes

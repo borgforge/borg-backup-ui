@@ -326,6 +326,9 @@
       wizardClearError(1);
     });
     document.getElementById('wiz-location')?.addEventListener('change', wizardAutoFill);
+    document.getElementById('wiz-upload-enabled')?.addEventListener('change', wizardUpdateUploadLimit);
+    document.getElementById('wiz-upload-value')?.addEventListener('input', wizardUpdateUploadLimit);
+    document.getElementById('wiz-upload-unit')?.addEventListener('change', wizardUpdateUploadLimit);
     document.getElementById('wiz-storage-key')?.addEventListener('change', wizardStorageTargetChanged);
     document.getElementById('wiz-repository-key')?.addEventListener('change', wizardApplySelectedRepository);
     document.getElementById('wiz-icon')?.addEventListener('change', wizardUpdateIconPreview);

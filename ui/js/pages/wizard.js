@@ -735,6 +735,7 @@ function openWizard(existingJobKey = '') {
   wizardState.excludeSuggestIndex = -1;
   wizardRenderExcludePaths();
   document.getElementById('wiz-compression').value = 'lz4';
+  wizardSetUploadLimit(null);
   document.getElementById('wiz-file-activity').checked = false;
   wizardState.excludeFile = null;
   wizardState.excludeFileError = false;
@@ -824,6 +825,7 @@ function _wizardFillFromJob(job) {
   wizardApplyHooks(job.hooks || {});
   wizardApplyDatabases(job.database_profile_ids || []);
   document.getElementById('wiz-compression').value = job.compression || 'lz4';
+  wizardSetUploadLimit(job.upload_limit);
   document.getElementById('wiz-file-activity').checked = !!job.file_activity;
   wizardState.excludeFile = job.exclude_from || null;
   wizardState.excludeFileError = !!job.exclude_from_error;
@@ -978,7 +980,52 @@ function _wizardPreviousStepFrom(step) {
   return 1;
 }
 
+/** Load a saved SSH rate or reset the optional control for a new job. */
+function wizardSetUploadLimit(limit) {
+  const enabled = document.getElementById('wiz-upload-enabled');
+  if (!enabled) return;
+  enabled.checked = !!limit;
+  document.getElementById('wiz-upload-value').value = limit?.value ?? '';
+  document.getElementById('wiz-upload-unit').value = limit?.unit || 'Mbit/s';
+  wizardUpdateUploadLimit();
+}
+
+/** Return the entered rate with a decimal point, or null for unlimited and non-SSH jobs. */
+function wizardUploadLimit() {
+  if (document.getElementById('wiz-location')?.value !== 'storagebox' ||
+      !document.getElementById('wiz-upload-enabled')?.checked) return null;
+  return {
+    value: document.getElementById('wiz-upload-value').value.trim().replace(',', '.'),
+    unit: document.getElementById('wiz-upload-unit').value,
+  };
+}
+
+/** Mirror upload_limit_kib for immediate feedback. Invalid rates return zero and block navigation. */
+function wizardUploadKiB({value, unit}) {
+  if (!/^[0-9]{1,10}(?:\.[0-9]{1,3})?$/.test(value)) return 0;
+  if (unit === 'KiB/s') return Number.isInteger(Number(value)) ? Number(value) : 0;
+  if (unit !== 'Mbit/s' && unit !== 'MB/s') return 0;
+  const milli = Math.round(Number(value) * 1000);
+  return Math.floor(milli * (unit === 'Mbit/s' ? 125 : 1000) / 1024);
+}
+
+/** Show the SSH-only controls and the effective per-job rate in Borg units. */
+function wizardUpdateUploadLimit() {
+  const group = document.getElementById('wiz-upload-setting');
+  if (!group) return;
+  group.classList.toggle('hidden', document.getElementById('wiz-location').value !== 'storagebox');
+  const limit = wizardUploadLimit();
+  document.getElementById('wiz-upload-fields').classList.toggle('hidden', !limit);
+  const rate = limit && wizardUploadKiB(limit);
+  const equivalent = rate && limit.unit === 'Mbit/s'
+    ? `${Number(limit.value) / 8} MB/s · ` : '';
+  document.getElementById('wiz-upload-hint').textContent = !limit ? wizardT('wizard.uploadDefault')
+    : rate ? equivalent + wizardT('wizard.uploadEffective', {rate}) : wizardT('wizard.uploadInvalid');
+  document.getElementById('wiz-upload-value').setAttribute('aria-invalid', String(!!limit && !rate));
+}
+
 function wizardAutoFill() {
+  wizardUpdateUploadLimit();
   const iconEl = document.getElementById('wiz-icon');
   wizardSetStorageOptions();
   const storage = wizardSelectedStorage();
@@ -1102,6 +1149,7 @@ function _wizardCollectParams() {
     exclude_from: wizardFilePayload(),
     repository_key: (document.getElementById('wiz-repository-key')?.value || wizardState.selectedRepositoryKey || '').trim(),
     compression:  document.getElementById('wiz-compression').value,
+    upload_limit: wizardUploadLimit(),
     file_activity: !!document.getElementById('wiz-file-activity').checked,
     encryption: String(repository?.encryption || '').trim(),
     passphrase: '',
@@ -1456,6 +1504,10 @@ function _wizardValidate(step) {
     if ((!Array.isArray(p.source_paths) || !p.source_paths.length) && !p.database_profile_ids.length) { _wizardShowError(2, wizardT('wizard.validationSource')); return false; }
     if (!p.storage_key) { _wizardShowError(2, wizardT('wizard.validationStorageTarget')); return false; }
     if (!p.repository_key) { _wizardShowError(2, wizardT('wizard.validationRepositorySelect')); return false; }
+    if (p.upload_limit && !wizardUploadKiB(p.upload_limit)) {
+      _wizardShowError(2, wizardT('wizard.uploadInvalid'));
+      return false;
+    }
   }
   if (step === 3 && wizardState.excludeFileError) {
     _wizardShowError(3, wizardT('wizard.exclusionInvalid'));
@@ -1598,6 +1650,10 @@ async function _wizardPreview() {
       }));
     }
     lines.push(wizardT('wizard.previewEncryption', { value: summary.encryption || '-' }));
+    if (summary.location === 'storagebox') {
+      const rate = summary.upload_limit_kib ? `${summary.upload_limit_kib} KiB/s` : wizardT('wizard.uploadUnlimited');
+      lines.push(`${wizardT('wizard.uploadLimit')}: ${rate}`);
+    }
     for (const profile of summary.database_profiles || []) lines.push(`${dbT('title')}: ${profile.name} (${profile.databases.join(', ')})`);
     lines.push(wizardT('wizard.previewSources', { value: summary.sources_count ?? '-' }));
     lines.push(wizardT('wizard.previewExclusions', {

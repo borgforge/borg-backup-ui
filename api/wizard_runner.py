@@ -437,7 +437,7 @@ def _load_env_from_job(job_key: str, borg_scripts_dir: Path, backup_scripts_dir:
     source_paths = normalize_source_paths(meta.get("source_paths"), field=f"Job '{job_key}' source_paths", allow_empty=bool(meta["_database_profiles"]))
     exclude_paths = meta.get("exclude_paths") if isinstance(meta.get("exclude_paths"), list) else []
 
-    from job_settings import explicit_job_settings
+    from job_settings import explicit_job_settings, upload_limit_kib
     meta_compression, meta_ret = explicit_job_settings(meta)
     meta_file_activity = _env_flag(meta.get("file_activity"), default=False)
     # A managed run keeps its start-time option even if the job is edited.
@@ -474,6 +474,7 @@ def _load_env_from_job(job_key: str, borg_scripts_dir: Path, backup_scripts_dir:
             env["BORG_REPO"] = urlunsplit((parts.scheme, f"{storagebox_user}@{netloc}", parts.path, parts.query, parts.fragment))
             logging.info("Storage Box repository URI has no user; using STORAGEBOX_USER=%s", storagebox_user)
     env["BORG_COMPRESSION"] = meta_compression
+    env["BORG_UPLOAD_RATELIMIT"] = str(upload_limit_kib(meta) if location == "storagebox" else 0)
     env["BORG_FILE_ACTIVITY"] = "1" if meta_file_activity else "0"
     env.setdefault("BORG_CHECKPOINT_INTERVAL", env.get("GLOBAL_BORG_CHECKPOINT_INTERVAL", "1800"))
     env["BORG_CACHE_DIR"] = cache_dir

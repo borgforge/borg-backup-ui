@@ -5881,6 +5881,12 @@ body.wizard-modal-open {
   gap: 5px;
 }
 
+.wizard-upload-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7rem;
+  gap: 8px;
+}
+
 .wizard-step2-path-list {
   max-height: 64px;
   overflow-y: auto;

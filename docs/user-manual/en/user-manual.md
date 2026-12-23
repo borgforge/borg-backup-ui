@@ -323,6 +323,8 @@ The **Job name** is a display name. The **Job ID** is an independent, immutable 
 
 The compact view shows **Backup sources** on the left and the **Backup target** on the right. The left side provides separate folder and database profile tabs with selected-item counts and scrollable lists. Exclusions are configured in the next step. The right side selects storage type, the exact storage target, an existing repository, and job compression. The repository list only shows repositories belonging to the selected storage target. Repository paths are no longer entered freely in a job.
 
+**Limit SSH upload speed** is available in step 2 for SSH targets. The limit applies per job during archive creation. Enter Mbit/s, MB/s or whole KiB/s. The wizard rounds down to whole KiB/s for Borg. For example, 40 Mbit/s (5 MB/s) sets a limit of 4882 KiB/s. Concurrent jobs add up. Clear the checkbox for unlimited uploads (default). Restores and maintenance are unaffected.
+
 Typical folders to back up:
 
 - `/boot/`
