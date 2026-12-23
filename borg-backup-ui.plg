@@ -2,7 +2,7 @@
 <!DOCTYPE PLUGIN [
 <!ENTITY name      "borg-backup-ui">
 <!ENTITY author    "Thorsten Steinberg">
-<!ENTITY version   "2026.12.11.2025">
+<!ENTITY version   "2026.12.23.0650">
 <!ENTITY github    "https://raw.githubusercontent.com/borgforge/borg-backup-ui">
 <!ENTITY pluginURL "&github;/main/&name;.plg">
 <!ENTITY bootdir   "/boot/config/plugins/&name;">
@@ -20,6 +20,19 @@
 
 <CHANGES>
 <![CDATA[
+###2026.12.23.0650###
+### Bug Fixes
+
+- Update bundled Python 3.14.11 to build 20261211 to prevent a possible crash when Python exits after using TLS and hashing. (#976)
+- Keep the dashboard storage subtotal and trend visible when some repositories have no measurements. The chart compares the same set of measured repositories over time. (#982)
+
+### Improvements
+
+- Borg Backup UI supports Unraid 7.x. Installation remains possible from Unraid 6.12.5, with operation on 6.x untested and outside regular support. (#977)
+- Borg Backup UI now uses only its bundled Python. Remove BBUI_PYTHON_PROVIDER=external from custom startup commands and restart the service after active jobs finish. (#978)
+- When starting a backup manually, you can skip its scheduled run later that day if the backup succeeds. The covered time will not trigger an overdue reminder. Future runs stay on schedule. (#984)
+- Limit upload speed per SSH backup job in Mbit/s, MB/s or KiB/s. Existing jobs remain unlimited by default. (#987)
+
 ###2026.12.11.2025###
 ### Bug Fixes
 
@@ -52,21 +65,6 @@
 - Review SSH keys and SMB credentials by profile before import, including missing files, local paths and the planned action for each file. (#793)
 - Review jobs and passphrases separately during encrypted job import. See which jobs share a repository, whether the package includes its passphrase file and whether the contents match, including for older managed filenames. (#795)
 
-###2026.12.09.1127###
-### Bug Fixes
-
-- Report unexpectedly terminated Borg backup and maintenance processes as failures and skip subsequent repository maintenance. (#775)
-- When creating a user, Settings now identifies the field that needs correction and explains the password, username or role requirement in German or English. (#781)
-- Fix an incorrect initial setup prompt on the dashboard for viewers and operators. Setup actions appear only for administrators with confirmed setup information. (#784)
-
-### Security
-
-- Validate archive names and download literal file and directory selections in Browse & Restore. (#773)
-- Keep recovery link tokens out of generated HTML and prevent caching of the admin recovery page. (#774)
-- Sign in again after installing this update. Changing an account's role, disabling it, or resetting its password now ends its browser sessions, including live log views. Changing your own password keeps the browser you are using signed in. (#777)
-- Viewers can now sign out, change their own password and end their own sessions. All roles can reach these actions from the sidebar. A failed sign-out now shows an error. (#778)
-- Viewers can see the archive list in Repositories. Browse & Restore, archive contents and downloads now require operator or administrator access. (#779)
-
 ]]>
 </CHANGES>
 
@@ -92,8 +90,8 @@ PLUGIN_DIR="/boot/config/plugins/${NAME}"
 PACKAGE_FILE="${PLUGIN_DIR}/${NAME}-${VERSION}.txz"
 PACKAGE_TMP="${PACKAGE_FILE}.tmp"
 PACKAGE_URL="&pkgurl;"
-EXPECTED_MD5="5060f13e652eeb43ff27b0732e7bb4ac"
-EXPECTED_SHA256="c0f5d981a8e82b74d86e67e9b92f9e7b7afeae5a435ae02baeb7cccda528d1f2"
+EXPECTED_MD5="d77f63b273d3851cfc85540ef89043d0"
+EXPECTED_SHA256="20cf045d65ac34a205eb23b339c7bae27f965e4e4f264dfca0eba3eaf8a5ae19"
 INSTALLED_MD5_FILE="${PLUGIN_DIR}/.installed-package-md5"
 VENDOR_DIR="${PLUGIN_DIR}/runtime/vendor"
 VENDOR_BUNDLE_DIR="${PLUGIN_DIR}/runtime/vendor-bundles"
